@@ -3,16 +3,19 @@ import {
   Controller,
   Delete,
   Get,
+  HttpCode,
   Param,
   ParseUUIDPipe,
   Patch,
   Post,
   Query,
+  Req,
   SetMetadata,
   UseGuards,
 } from '@nestjs/common';
 import { ServicesService } from './services.service';
 import { CreateServiceDto } from './dto/create-service.dto';
+import { CreateTechnicianServiceDto } from './dto/create-technician-service.dto';
 import { Roles } from 'src/auth/roles.decorator';
 import {
   ApiBearerAuth,
@@ -36,6 +39,34 @@ export class ServicesController {
   @ApiBearerAuth('access-token')
   async create(@Body() createServiceDto: CreateServiceDto): Promise<Service> {
     return this.servicesService.createService(createServiceDto);
+  }
+
+  @Post('technician')
+  @HttpCode(201)
+  @UseGuards(RolesGuard)
+  @Roles('NAIL_TECH', 'ADMIN')
+  @ApiBearerAuth('access-token')
+  @ApiBody({ type: CreateTechnicianServiceDto })
+  @ApiOkResponse({
+    description: 'Technician price and duration saved for a catalog service.',
+  })
+  async createTechnicianService(
+    @Req() req: { user: { id: string; role: string } },
+    @Body() dto: CreateTechnicianServiceDto,
+  ) {
+    return this.servicesService.createTechnicianService(req.user, dto);
+  }
+
+  @Get('technician')
+  @SetMetadata('isPublic', true)
+  @ApiQuery({ name: 'techId', required: true, type: String })
+  @ApiOkResponse({
+    description: 'Prices and durations this technician has set.',
+  })
+  async listTechnicianServices(
+    @Query('techId', new ParseUUIDPipe()) techId: string,
+  ) {
+    return this.servicesService.listTechnicianServices(techId);
   }
 
   @Get()

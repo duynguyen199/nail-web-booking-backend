@@ -15,6 +15,7 @@ describe('PortfolioController', () => {
           useValue: {
             uploadPortfolio: jest.fn(),
             getPortfolioByTechId: jest.fn(),
+            linkDesign: jest.fn(),
           },
         },
       ],
