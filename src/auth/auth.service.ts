@@ -1,61 +1,472 @@
 import {
-  Injectable,
-  UnauthorizedException,
+  BadRequestException,
   ConflictException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+  UnauthorizedException,
 } from '@nestjs/common';
-import { AuthCredentialDTO } from './dto/auth-credentials.dto';
-import * as bcrypt from 'bcrypt';
 import { JwtService } from '@nestjs/jwt';
-import { SignInDTO } from './dto/auth-sigin-credentials.dto';
-import { JwtPayload } from './jwt.payload.interface';
+import { compare, hash } from 'bcrypt';
 import { PrismaService } from 'src/prisma/prisma.service';
+import { readAuthConfig, type AuthConfig } from './auth.config';
+import {
+  toPublicUser,
+  type AccountStatusName,
+  type AuthDatabase,
+  type AuthUser,
+  type PublicUser,
+  type TechnicianStatusName,
+  type TokenPurposeName,
+  type UserPatch,
+  type UserRoleName,
+} from './auth.types';
+import type { ProvisionAdminDto } from './dto/provision-admin.dto';
+import type { RegisterDto } from './dto/register.dto';
+import type { UpdateMeDto } from './dto/update-me.dto';
+import { MailService } from './mail.service';
+import {
+  hashOpaqueToken,
+  newFamilyId,
+  newOpaqueToken,
+  secretsMatch,
+} from './token.util';
+import type { JwtPayload } from './jwt.payload.interface';
+
+const PASSWORD_ROUNDS = 12;
 
 @Injectable()
 export class AuthService {
+  private readonly db: AuthDatabase;
+  private readonly config: AuthConfig;
+
   constructor(
-    private prisma: PrismaService,
-    private jwtService: JwtService,
-  ) {}
+    prisma: PrismaService,
+    private readonly jwtService: JwtService,
+    private readonly mail: MailService,
+  ) {
+    this.db = prisma as unknown as AuthDatabase;
+    this.config = readAuthConfig();
+  }
 
-  async signup(authCredentialDTO: AuthCredentialDTO): Promise<void> {
-    const { username, password, email, phoneNumber, role, avatarUrl } =
-      authCredentialDTO;
+  async register(dto: RegisterDto): Promise<PublicUser> {
+    this.assertPublicRole(dto.role);
+    const password = await hash(dto.password, PASSWORD_ROUNDS);
+    const user = await this.createUser({
+      username: dto.username.trim(),
+      password,
+      email: dto.email.trim().toLowerCase(),
+      phoneNumber: dto.phoneNumber,
+      role: dto.role,
+      avatarUrl: dto.avatarUrl ?? null,
+      emailVerifiedAt: null,
+      accountStatus: 'ACTIVE',
+      technicianStatus: dto.role === 'NAIL_TECH' ? 'PENDING' : null,
+    });
+    await this.issueOneTimeToken(
+      user,
+      'EMAIL_VERIFICATION',
+      24 * 60 * 60 * 1000,
+      'Verify your email',
+    );
+    return toPublicUser(user);
+  }
 
-    const salt = await bcrypt.genSalt();
-    const hashedPassword = await bcrypt.hash(password, salt);
+  async provisionAdmin(
+    provisionKey: string,
+    dto: ProvisionAdminDto,
+  ): Promise<PublicUser> {
+    if (!secretsMatch(provisionKey, this.config.adminProvisionKey)) {
+      throw new ForbiddenException('Admin provisioning is not authorized');
+    }
+    const password = await hash(dto.password, PASSWORD_ROUNDS);
+    const user = await this.createUser({
+      username: dto.username.trim(),
+      password,
+      email: dto.email.trim().toLowerCase(),
+      phoneNumber: dto.phoneNumber,
+      role: 'ADMIN',
+      avatarUrl: dto.avatarUrl ?? null,
+      emailVerifiedAt: new Date(),
+      accountStatus: 'ACTIVE',
+      technicianStatus: null,
+    });
+    return toPublicUser(user);
+  }
 
+  async verifyEmail(token: string): Promise<PublicUser> {
+    const record = await this.consumeOneTimeToken(token, 'EMAIL_VERIFICATION');
+    const user = await this.db.user.update({
+      where: { id: record.userId },
+      data: { emailVerifiedAt: new Date() },
+    });
+    return toPublicUser(user);
+  }
+
+  async resendVerification(email: string): Promise<void> {
+    const user = await this.db.user.findUnique({
+      where: { email: email.trim().toLowerCase() },
+    });
+    if (!user || user.emailVerifiedAt) {
+      return;
+    }
+    await this.issueOneTimeToken(
+      user,
+      'EMAIL_VERIFICATION',
+      24 * 60 * 60 * 1000,
+      'Verify your email',
+    );
+  }
+
+  async signin(
+    login: string,
+    password: string,
+  ): Promise<{
+    accessToken: string;
+    refreshToken: string;
+    expiresIn: number;
+    user: PublicUser;
+  }> {
+    const identifier = login.trim();
+    const user = await this.db.user.findFirst({
+      where: {
+        OR: [{ username: identifier }, { email: identifier.toLowerCase() }],
+      },
+    });
+    const passwordMatches = user
+      ? await compare(password, user.password)
+      : false;
+    if (!user || !passwordMatches) {
+      throw new UnauthorizedException('Check username or password');
+    }
+    this.assertCanAuthenticate(user);
+    return this.issueSession(user);
+  }
+
+  async forgotPassword(email: string): Promise<void> {
+    const user = await this.db.user.findUnique({
+      where: { email: email.trim().toLowerCase() },
+    });
+    if (!user) {
+      return;
+    }
+    await this.issueOneTimeToken(
+      user,
+      'PASSWORD_RESET',
+      60 * 60 * 1000,
+      'Reset your password',
+    );
+  }
+
+  async resetPassword(token: string, password: string): Promise<void> {
+    const record = await this.consumeOneTimeToken(token, 'PASSWORD_RESET');
+    const passwordHash = await hash(password, PASSWORD_ROUNDS);
+    await this.db.user.update({
+      where: { id: record.userId },
+      data: { password: passwordHash },
+    });
+    await this.logoutAll(record.userId);
+  }
+
+  async refresh(refreshToken: string): Promise<{
+    accessToken: string;
+    refreshToken: string;
+    expiresIn: number;
+    user: PublicUser;
+  }> {
+    const existing = await this.db.refreshSession.findUnique({
+      where: { tokenHash: hashOpaqueToken(refreshToken) },
+      include: { user: true },
+    });
+    if (!existing) {
+      throw new UnauthorizedException('Invalid refresh token');
+    }
+    if (
+      existing.revokedAt ||
+      existing.expiresAt.getTime() <= Date.now() ||
+      !this.isActiveAccount(existing.user)
+    ) {
+      await this.revokeFamily(existing.familyId);
+      throw new UnauthorizedException('Invalid refresh token');
+    }
+
+    const replacement = newOpaqueToken();
+    const stored = await this.db.refreshSession.create({
+      data: {
+        userId: existing.userId,
+        familyId: existing.familyId,
+        tokenHash: hashOpaqueToken(replacement),
+        expiresAt: this.refreshExpiry(),
+      },
+    });
+    const claimed = await this.db.refreshSession.updateMany({
+      where: { id: existing.id, revokedAt: null },
+      data: { revokedAt: new Date(), replacedById: stored.id },
+    });
+    if (claimed.count !== 1) {
+      await this.db.refreshSession.delete({ where: { id: stored.id } });
+      await this.revokeFamily(existing.familyId);
+      throw new UnauthorizedException('Invalid refresh token');
+    }
+    return {
+      accessToken: this.signAccessToken(existing.user),
+      refreshToken: replacement,
+      expiresIn: this.config.accessTtlSeconds,
+      user: toPublicUser(existing.user),
+    };
+  }
+
+  async logout(refreshToken: string): Promise<void> {
+    const existing = await this.db.refreshSession.findUnique({
+      where: { tokenHash: hashOpaqueToken(refreshToken) },
+      include: { user: true },
+    });
+    if (!existing) {
+      return;
+    }
+    if (existing.revokedAt) {
+      await this.revokeFamily(existing.familyId);
+      return;
+    }
+    await this.db.refreshSession.updateMany({
+      where: { id: existing.id, revokedAt: null },
+      data: { revokedAt: new Date() },
+    });
+  }
+
+  async logoutAll(userId: string): Promise<void> {
+    await this.db.refreshSession.updateMany({
+      where: { userId, revokedAt: null },
+      data: { revokedAt: new Date() },
+    });
+  }
+
+  async updateMe(userId: string, dto: UpdateMeDto): Promise<PublicUser> {
+    const data: UserPatch = {};
+    if (dto.phoneNumber !== undefined) {
+      data.phoneNumber = dto.phoneNumber;
+    }
+    if (dto.avatarUrl !== undefined) {
+      data.avatarUrl = dto.avatarUrl;
+    }
+    if (Object.keys(data).length === 0) {
+      const current = await this.requireUser(userId);
+      return toPublicUser(current);
+    }
+    const user = await this.db.user.update({ where: { id: userId }, data });
+    return toPublicUser(user);
+  }
+
+  async setRole(
+    actorId: string,
+    userId: string,
+    role: UserRoleName,
+  ): Promise<PublicUser> {
+    if (actorId === userId) {
+      throw new ForbiddenException('You cannot change your own role');
+    }
+    const current = await this.requireUser(userId);
+    const data: UserPatch = { role };
+    if (role === 'NAIL_TECH') {
+      data.technicianStatus = current.technicianStatus ?? 'PENDING';
+    } else {
+      data.technicianStatus = null;
+    }
+    const user = await this.db.user.update({ where: { id: userId }, data });
+    if (current.role !== role) {
+      await this.logoutAll(userId);
+    }
+    return toPublicUser(user);
+  }
+
+  async setTechnicianStatus(
+    actorId: string,
+    userId: string,
+    status: TechnicianStatusName,
+  ): Promise<PublicUser> {
+    if (actorId === userId) {
+      throw new ForbiddenException(
+        'You cannot change your own technician approval',
+      );
+    }
+    const current = await this.requireUser(userId);
+    if (current.role !== 'NAIL_TECH') {
+      throw new BadRequestException('User is not a nail technician');
+    }
+    const user = await this.db.user.update({
+      where: { id: userId },
+      data: { technicianStatus: status },
+    });
+    if (status !== 'APPROVED') {
+      await this.logoutAll(userId);
+    }
+    return toPublicUser(user);
+  }
+
+  async setAccountStatus(
+    actorId: string,
+    userId: string,
+    status: AccountStatusName,
+  ): Promise<PublicUser> {
+    if (actorId === userId) {
+      throw new ForbiddenException('You cannot change your own account status');
+    }
+    await this.requireUser(userId);
+    const user = await this.db.user.update({
+      where: { id: userId },
+      data: { accountStatus: status },
+    });
+    if (status !== 'ACTIVE') {
+      await this.logoutAll(userId);
+    }
+    return toPublicUser(user);
+  }
+
+  private assertPublicRole(role: string): void {
+    if (role !== 'CLIENT' && role !== 'NAIL_TECH') {
+      throw new BadRequestException('role must be CLIENT or NAIL_TECH');
+    }
+  }
+
+  private assertCanAuthenticate(user: AuthUser): void {
+    if (user.accountStatus !== 'ACTIVE') {
+      throw new ForbiddenException('Account is not active');
+    }
+    if (!user.emailVerifiedAt) {
+      throw new ForbiddenException('Email is not verified');
+    }
+  }
+
+  private isActiveAccount(user: AuthUser): boolean {
+    return user.accountStatus === 'ACTIVE' && user.emailVerifiedAt !== null;
+  }
+
+  private async createUser(
+    data: Parameters<AuthDatabase['user']['create']>[0]['data'],
+  ): Promise<AuthUser> {
     try {
-      await this.prisma.user.create({
-        data: {
-          username,
-          password: hashedPassword,
-          email,
-          phoneNumber,
-          role,
-          avatarUrl,
-        },
-      });
-    } catch (error: any) {
-      if (error.code === 'P2002') {
+      return await this.db.user.create({ data });
+    } catch (error: unknown) {
+      if (isUniqueConflict(error)) {
         throw new ConflictException('Username or email already exists');
       }
       throw error;
     }
   }
 
-  async signin(signinDTO: SignInDTO): Promise<{ accessToken: string }> {
-    const { username, password } = signinDTO;
-
-    const user = await this.prisma.user.findUnique({
-      where: { username },
-    });
-
-    if (user && (await bcrypt.compare(password, user.password))) {
-      const payload: JwtPayload = { username: user.username, sub: user.id };
-      const accessToken = this.jwtService.sign(payload);
-      return { accessToken };
-    } else {
-      throw new UnauthorizedException('Check username or password');
+  private async requireUser(id: string): Promise<AuthUser> {
+    const user = await this.db.user.findUnique({ where: { id } });
+    if (!user) {
+      throw new NotFoundException('User not found');
     }
+    return user;
   }
+
+  private async issueSession(user: AuthUser): Promise<{
+    accessToken: string;
+    refreshToken: string;
+    expiresIn: number;
+    user: PublicUser;
+  }> {
+    const refreshToken = newOpaqueToken();
+    await this.db.refreshSession.create({
+      data: {
+        userId: user.id,
+        familyId: newFamilyId(),
+        tokenHash: hashOpaqueToken(refreshToken),
+        expiresAt: this.refreshExpiry(),
+      },
+    });
+    return {
+      accessToken: this.signAccessToken(user),
+      refreshToken,
+      expiresIn: this.config.accessTtlSeconds,
+      user: toPublicUser(user),
+    };
+  }
+
+  private signAccessToken(user: AuthUser): string {
+    const payload: JwtPayload = {
+      username: user.username,
+      sub: user.id,
+      role: user.role,
+    };
+    return this.jwtService.sign(payload);
+  }
+
+  private refreshExpiry(): Date {
+    return new Date(
+      Date.now() + this.config.refreshTtlDays * 24 * 60 * 60 * 1000,
+    );
+  }
+
+  private async issueOneTimeToken(
+    user: AuthUser,
+    purpose: TokenPurposeName,
+    ttlMs: number,
+    subject: string,
+  ): Promise<void> {
+    await this.db.oneTimeToken.updateMany({
+      where: { userId: user.id, purpose, usedAt: null },
+      data: { usedAt: new Date() },
+    });
+    const token = newOpaqueToken();
+    await this.db.oneTimeToken.create({
+      data: {
+        userId: user.id,
+        purpose,
+        tokenHash: hashOpaqueToken(token),
+        expiresAt: new Date(Date.now() + ttlMs),
+      },
+    });
+    const path =
+      purpose === 'EMAIL_VERIFICATION' ? 'verify-email' : 'reset-password';
+    await this.mail.send({
+      to: user.email,
+      subject,
+      text: `${subject}: ${this.config.appPublicUrl}/${path}?token=${token}`,
+    });
+  }
+
+  private async consumeOneTimeToken(
+    token: string,
+    purpose: TokenPurposeName,
+  ): Promise<{ userId: string }> {
+    const record = await this.db.oneTimeToken.findUnique({
+      where: { tokenHash: hashOpaqueToken(token) },
+      include: { user: true },
+    });
+    if (
+      !record ||
+      record.purpose !== purpose ||
+      record.usedAt ||
+      record.expiresAt.getTime() <= Date.now()
+    ) {
+      throw new BadRequestException('Invalid or expired token');
+    }
+    const claimed = await this.db.oneTimeToken.updateMany({
+      where: { id: record.id, usedAt: null },
+      data: { usedAt: new Date() },
+    });
+    if (claimed.count !== 1) {
+      throw new BadRequestException('Invalid or expired token');
+    }
+    return { userId: record.userId };
+  }
+
+  private async revokeFamily(familyId: string): Promise<void> {
+    await this.db.refreshSession.updateMany({
+      where: { familyId, revokedAt: null },
+      data: { revokedAt: new Date() },
+    });
+  }
+}
+
+function isUniqueConflict(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'code' in error &&
+    error.code === 'P2002'
+  );
 }
