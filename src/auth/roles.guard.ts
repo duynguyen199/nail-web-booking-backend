@@ -3,11 +3,12 @@ import {
   CanActivate,
   ExecutionContext,
   UnauthorizedException,
-  ForbiddenException,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
 import { PrismaService } from '../prisma/prisma.service';
+import { AuthenticatedRequest } from './authenticated-request';
+import { JwtPayload } from './jwt.payload.interface';
 import { ROLES_KEY } from './roles.decorator';
 
 @Injectable()
@@ -27,7 +28,7 @@ export class RolesGuard implements CanActivate {
       return false;
     }
 
-    const request = context.switchToHttp().getRequest();
+    const request = context.switchToHttp().getRequest<AuthenticatedRequest>();
     const authHeader = request.headers.authorization;
     if (!authHeader || !authHeader.startsWith('Bearer ')) {
       throw new UnauthorizedException(
@@ -36,9 +37,14 @@ export class RolesGuard implements CanActivate {
     }
 
     const token = authHeader.split(' ')[1];
+    if (!token) {
+      throw new UnauthorizedException(
+        'Missing or invalid Authorization header',
+      );
+    }
 
     try {
-      const payload = this.jwtService.verify(token);
+      const payload = this.jwtService.verify<JwtPayload>(token);
       const username = payload.username;
 
       const user = await this.prisma.user.findUnique({
@@ -53,7 +59,10 @@ export class RolesGuard implements CanActivate {
       return requiredRoles.some(
         (role) => role.toUpperCase() === user.role.toUpperCase(),
       );
-    } catch (error) {
+    } catch (error: unknown) {
+      if (error instanceof UnauthorizedException) {
+        throw error;
+      }
       throw new UnauthorizedException('Invalid token');
     }
   }

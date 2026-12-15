@@ -37,7 +37,7 @@ import { SmsModule } from './sms/sms.module';
     PortfolioModule,
     NotificationModule,
     QueueModule,
-    SmsModule
+    SmsModule,
   ],
 })
 export class AppModule {}

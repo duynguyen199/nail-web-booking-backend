@@ -2,8 +2,6 @@ import {
   Body,
   Controller,
   Get,
-  HttpException,
-  HttpStatus,
   NotFoundException,
   Param,
   Post,
@@ -22,23 +20,22 @@ import {
 } from '@nestjs/swagger';
 import { Roles } from 'src/auth/roles.decorator';
 import { RolesGuard } from 'src/auth/roles.guard';
+import { NailTechProfile } from 'generated/prisma';
 import { CreateNailTechProfileDto } from './dto/create-nail-tech-profile.dto';
-import { NailTechProfileService } from './nail-tech-profile.service';
-import { NailTechProfile } from '../types/prisma';
-import { NailTechProfileModule } from './nail-tech-profile.module';
-import { PrismaService } from 'src/prisma/prisma.service';
+import {
+  NailTechProfileService,
+  PublicNailTechProfile,
+} from './nail-tech-profile.service';
 
 @Controller('nail-tech-profile')
 @ApiTags('nail-tech-profile')
 export class NailTechProfileController {
   constructor(
     private readonly nailTechProfileService: NailTechProfileService,
-    private prismaService:PrismaService
   ) {}
   @Post('/create')
   @UseGuards(RolesGuard)
   @Roles('NAIL_TECH', 'ADMIN')
-
   @ApiOkResponse({ description: 'Service created successfully.' })
   @ApiBody({ type: CreateNailTechProfileDto })
   @ApiBearerAuth('access-token')
@@ -125,11 +122,14 @@ export class NailTechProfileController {
     status: 404,
     description: 'Nail tech profile not found',
   })
-  async getTechById(@Param('id') id: string): Promise<NailTechProfile> {
+  async getTechById(@Param('id') id: string): Promise<PublicNailTechProfile> {
     try {
       const profile = await this.nailTechProfileService.getTechById(id);
       return profile;
-    } catch (error) {
+    } catch (error: unknown) {
+      if (error instanceof NotFoundException) {
+        throw error;
+      }
       throw new NotFoundException(`Nail tech profile with ID ${id} not found`);
     }
   }

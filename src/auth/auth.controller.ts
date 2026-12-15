@@ -1,8 +1,16 @@
-import { Body, Controller, Post, UseGuards, Request } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Post,
+  Request,
+  UnauthorizedException,
+  UseGuards,
+} from '@nestjs/common';
 import { AuthCredentialDTO } from './dto/auth-credentials.dto';
 import { AuthService } from './auth.service';
 import { ApiBearerAuth, ApiOkResponse, ApiTags } from '@nestjs/swagger';
 import { SignInDTO } from './dto/auth-sigin-credentials.dto';
+import { AuthenticatedRequest } from './authenticated-request';
 import { RolesGuard } from './roles.guard';
 import { Roles } from './roles.decorator';
 @ApiTags('auth')
@@ -26,7 +34,11 @@ export class AuthController {
   @Roles('ADMIN')
   @ApiOkResponse({ description: 'Admin-only action' })
   @ApiBearerAuth('access-token')
-  adminOnly(@Body() body: any, @Request() req: any) {
-    return { message: 'This is an admin-only route', user: req.user };
+  adminOnly(@Request() req: AuthenticatedRequest) {
+    const user = req.user;
+    if (!user) {
+      throw new UnauthorizedException();
+    }
+    return { message: 'This is an admin-only route', user };
   }
 }

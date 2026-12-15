@@ -8,11 +8,13 @@ import {
   Post,
   Query,
   Req,
+  UnauthorizedException,
   UseGuards,
 } from '@nestjs/common';
 import { AppointmentService } from './appointment.service';
 import { CreateAppointmentDto } from './dto/create-appointment.dto';
 import { Appointment } from 'generated/prisma';
+import { AuthenticatedRequest } from 'src/auth/authenticated-request';
 import { RolesGuard } from 'src/auth/roles.guard';
 import { Roles } from 'src/auth/roles.decorator';
 import {
@@ -24,7 +26,6 @@ import {
   ApiQuery,
 } from '@nestjs/swagger';
 import { DenyAppointmentDto } from './dto/deny-appointment-dto';
-import { PrismaService } from 'src/prisma/prisma.service';
 
 @Controller('appointment')
 export class AppointmentController {
@@ -138,35 +139,44 @@ export class AppointmentController {
 
   @Get()
   @UseGuards(RolesGuard)
-  @Roles("CLIENT","NAIL_TECH","ADMIN")
-  @ApiBearerAuth("access-token")
+  @Roles('CLIENT', 'NAIL_TECH', 'ADMIN')
+  @ApiBearerAuth('access-token')
   @ApiQuery({
-    name:"status",required:false
+    name: 'status',
+    required: false,
   })
   @ApiQuery({
-    name:"from", required:false
+    name: 'from',
+    required: false,
   })
   @ApiQuery({ name: 'to', required: false })
   async getAppointments(
-    @Req()req:Request,
-    @Query("status")status?:string,
-    @Query("from")from?:string,
-    @Query("to")to?:string,
-  ):Promise<Appointment[]>{
-    const user = (req as any).user;
-    const role = user.role
-    const userId = user.id
-    return this.appointmentService.getAppointments(role,userId,status,from,to)
+    @Req() req: AuthenticatedRequest,
+    @Query('status') status?: string,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+  ): Promise<Appointment[]> {
+    const user = req.user;
+    if (!user) {
+      throw new UnauthorizedException();
+    }
+    return this.appointmentService.getAppointments(
+      user.role,
+      user.id,
+      status,
+      from,
+      to,
+    );
   }
   // appointment.controller.ts
-@Post(':id/checkin')
-@UseGuards(RolesGuard)
-@Roles('CLIENT', 'ADMIN')
-@ApiBearerAuth('access-token')
-@ApiOperation({ summary: 'Client checks in for appointment (within 30min grace window)' })
-async checkIn(@Param('id') id: string) {
-  return this.appointmentService.checkInAppointment(id);
-}
-
- 
+  @Post(':id/checkin')
+  @UseGuards(RolesGuard)
+  @Roles('CLIENT', 'ADMIN')
+  @ApiBearerAuth('access-token')
+  @ApiOperation({
+    summary: 'Client checks in for appointment (within 30min grace window)',
+  })
+  async checkIn(@Param('id') id: string) {
+    return this.appointmentService.checkInAppointment(id);
+  }
 }

@@ -9,15 +9,22 @@ import { ReminderProcessors } from './processors/reminder/reminder.processors';
 import { AutoCancelProcessor } from 'src/queue/auto-cancel.processor/auto-cancel.processor';
 
 @Module({
-  imports:[
+  imports: [
     BullModule.registerQueue({
-      name:"autoCancel"
+      name: 'autoCancel',
     }),
-    PrismaModule,JwtModule.register({
-    secret:process.env.JWT_SECRET || "your_jwt_secret",
-    signOptions:{expiresIn:"1h"}
-  })],
+    PrismaModule,
+    JwtModule.register({
+      secret: process.env.JWT_SECRET || 'your_jwt_secret',
+      signOptions: { expiresIn: '1h' },
+    }),
+  ],
   controllers: [AppointmentController],
-  providers: [AppointmentService,RolesGuard, ReminderProcessors, AutoCancelProcessor]
+  providers: [
+    AppointmentService,
+    RolesGuard,
+    ReminderProcessors,
+    AutoCancelProcessor,
+  ],
 })
 export class AppointmentModule {}

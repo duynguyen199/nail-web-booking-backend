@@ -6,10 +6,9 @@ import { EventEmitterModule } from '@nestjs/event-emitter';
 import { PrismaService } from 'src/prisma/prisma.service';
 
 @Module({
-  imports:[EventEmitterModule.forRoot()],
+  imports: [EventEmitterModule.forRoot()],
   controllers: [NotificationController],
-  providers: [NotificationService,PrismaService, NotificationGateway],
+  providers: [NotificationService, PrismaService, NotificationGateway],
   exports: [NotificationService],
-
 })
 export class NotificationModule {}

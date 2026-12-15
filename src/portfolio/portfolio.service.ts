@@ -1,8 +1,4 @@
-import {
-  PutObjectAclCommand,
-  PutObjectCommand,
-  S3Client,
-} from '@aws-sdk/client-s3';
+import { PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { randomUUID } from 'crypto';
 import { NotificationType } from '../types/prisma';
@@ -50,10 +46,10 @@ export class PortfolioService {
     });
     return image;
   }
-  async getPortfolioByTechId(techId:string){
+  async getPortfolioByTechId(techId: string) {
     return this.prisma.portfolioImage.findMany({
-        where: { techId },
-        orderBy: { createdAt: 'desc' },
-    })
+      where: { techId },
+      orderBy: { createdAt: 'desc' },
+    });
   }
 }

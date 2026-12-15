@@ -1,4 +1,8 @@
-import { ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { PrismaService } from 'src/prisma/prisma.service';
 import { Availability, AvailabilityStatus } from '../types/prisma';
 import { CreateAvailabilityDto } from './dto/create-availability.dto';
@@ -6,26 +10,31 @@ import { CreateAvailabilityDto } from './dto/create-availability.dto';
 @Injectable()
 export class AvailabilityService {
   constructor(private prismaService: PrismaService) {}
-  async create(createAvailabilityDto: CreateAvailabilityDto):Promise<Availability> {
+  async create(
+    createAvailabilityDto: CreateAvailabilityDto,
+  ): Promise<Availability> {
     const tech = await this.prismaService.nailTechProfile.findUnique({
       where: { userId: createAvailabilityDto.techId },
-      include:{user:true}
+      include: { user: true },
     });
-    if(!tech){
-      throw new NotFoundException(404,"Tech ID not found")
+    if (!tech) {
+      throw new NotFoundException(404, 'Tech ID not found');
     }
-    if(tech.user.role !== "NAIL_TECH" ){
-      throw new ForbiddenException(403,'Only nail techs can create availability');
+    if (tech.user.role !== 'NAIL_TECH') {
+      throw new ForbiddenException(
+        403,
+        'Only nail techs can create availability',
+      );
     }
-    
+
     return this.prismaService.availability.create({
-      data:{
-        techId:createAvailabilityDto.techId,
+      data: {
+        techId: createAvailabilityDto.techId,
         startAt: new Date(createAvailabilityDto.startAt),
         endAt: new Date(createAvailabilityDto.endAt),
         status: createAvailabilityDto.status,
-      }
-    })
+      },
+    });
   }
 
   async checkOverlap(dto: CreateAvailabilityDto): Promise<Availability | null> {
@@ -41,7 +50,8 @@ export class AvailabilityService {
     console.log('Querying availabilities with tech include');
     return this.prismaService.availability.findMany({
       include: {
-        tech: {  // ✅ correct relation name
+        tech: {
+          // ✅ correct relation name
           select: {
             id: true,
             username: true,
@@ -54,22 +64,26 @@ export class AvailabilityService {
       orderBy: { startAt: 'asc' },
     });
   }
-  
 
   findOne(id: number) {
     return `This action returns a #${id} availability`;
   }
 
-  async updateStatus(id: string, status: AvailabilityStatus):Promise<Availability> {
-    const availability = await this.prismaService.availability.findUnique({where:{id}})
-    if(!availability){
-      throw new NotFoundException(404,"Availability Not found")
+  async updateStatus(
+    id: string,
+    status: AvailabilityStatus,
+  ): Promise<Availability> {
+    const availability = await this.prismaService.availability.findUnique({
+      where: { id },
+    });
+    if (!availability) {
+      throw new NotFoundException(404, 'Availability Not found');
     }
 
     return this.prismaService.availability.update({
-      where:{id},
-      data:{status}
-    })
+      where: { id },
+      data: { status },
+    });
   }
 
   remove(id: number) {

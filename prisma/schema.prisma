@@ -136,6 +136,7 @@ enum AppointmentStatus{
   CANCELLED
   COMPLETED
   NO_SHOW
+  CHECKED_IN
 }
 enum AvailabilityStatus {
   AVAILABLE
