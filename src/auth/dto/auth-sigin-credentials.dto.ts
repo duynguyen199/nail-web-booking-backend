@@ -1,32 +1,19 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsString, Matches, MinLength, MaxLength } from 'class-validator';
+import { IsString, MaxLength, MinLength } from 'class-validator';
 
 export class SignInDTO {
   @IsString()
+  @MinLength(1)
+  @MaxLength(254)
   @ApiProperty({
-    description: 'Username for login',
+    description: 'Username or email address',
     example: 'duy_nguyen',
-    minLength: 4,
-    maxLength: 20,
-    required: true,
   })
-  @MinLength(4)
-  @MaxLength(20)
   username: string;
 
   @IsString()
-  @ApiProperty({
-    description:
-      'Password must be 8-20 characters long, include uppercase, lowercase, number/special character',
-    example: 'StrongP@ssw0rd',
-    minLength: 8,
-    maxLength: 20,
-    required: true,
-  })
   @MinLength(8)
-  @MaxLength(20)
-  @Matches(/((?=.*\d)|(?=.*\W+))(?![.\n])(?=.*[A-Z])(?=.*[a-z]).*$/, {
-    message: 'Password is too weak',
-  })
+  @MaxLength(72)
+  @ApiProperty({ example: 'StrongP@ssw0rd' })
   password: string;
 }

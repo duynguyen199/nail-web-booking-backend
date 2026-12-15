@@ -1,39 +1,92 @@
-import { Roles } from 'src/auth/roles.decorator';
-import { PortfolioService } from './portfolio.service';
 import {
+  Body,
   Controller,
-  Post,
-  UseInterceptors,
-  UploadedFile,
-  Param,
   Get,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Req,
+  UploadedFile,
+  UseFilters,
   UseGuards,
+  UseInterceptors,
 } from '@nestjs/common';
-import { FileInterceptor } from '@nestjs/platform-express';
+import {
+  ApiBearerAuth,
+  ApiBody,
+  ApiConsumes,
+  ApiOkResponse,
+  ApiOperation,
+  ApiTags,
+} from '@nestjs/swagger';
+import type { AuthenticatedRequest } from 'src/auth/authenticated-request';
+import { JwtAuthGuard } from 'src/auth/jwt-auth.guard';
+import {
+  ImageUploadExceptionFilter,
+  imageFileInterceptor,
+} from 'src/images/image.upload';
+import { LinkPortfolioServiceDto } from './dto/link-portfolio-service.dto';
+import { PortfolioService } from './portfolio.service';
 
-import { ApiBearerAuth, ApiConsumes, ApiOperation } from '@nestjs/swagger';
-import { RolesGuard } from 'src/auth/roles.guard';
+@ApiTags('portfolio')
 @Controller('portfolio')
 export class PortfolioController {
   constructor(private portService: PortfolioService) {}
 
   @Post(':id/portfolio')
-  @UseGuards(RolesGuard)
-  @Roles('NAIL_TECH', 'ADMIN')
+  @UseGuards(JwtAuthGuard)
   @ApiBearerAuth('access-token')
   @ApiConsumes('multipart/form-data')
-  @ApiOperation({ summary: 'Upload image to portfolio' })
-  @UseInterceptors(FileInterceptor('file'))
-  async uploadPortfolio(
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['file'],
+      properties: { file: { type: 'string', format: 'binary' } },
+    },
+  })
+  @ApiOperation({
+    summary: 'Upload a portfolio design photo for the signed-in technician',
+  })
+  @UseFilters(ImageUploadExceptionFilter)
+  @UseInterceptors(imageFileInterceptor())
+  uploadPortfolio(
     @UploadedFile() file: Express.Multer.File,
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Req() req: AuthenticatedRequest,
   ) {
-    return this.portService.uploadPortfolio(file, id);
+    return this.portService.uploadPortfolio(file, id, req.user.id);
   }
 
   @Get(':id/portfolio')
-  @ApiOperation({ summary: 'Get all portfolio images of a nail tech' })
-  async getPortfolio(@Param('id') id: string) {
+  @ApiOperation({
+    summary:
+      'Public portfolio for a nail tech, including each design’s price and photos',
+  })
+  @ApiOkResponse({
+    description:
+      'Designs newest first. service is null when the design has no active technician price. photos lists the stored images for that design.',
+  })
+  getPortfolio(@Param('id', ParseUUIDPipe) id: string) {
     return this.portService.getPortfolioByTechId(id);
+  }
+
+  @Patch('designs/:designId/service')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth('access-token')
+  @ApiOperation({
+    summary: 'Link a design to this technician’s service, or clear the price',
+  })
+  @ApiBody({ type: LinkPortfolioServiceDto })
+  linkDesign(
+    @Req() req: AuthenticatedRequest,
+    @Param('designId', ParseUUIDPipe) designId: string,
+    @Body() body: LinkPortfolioServiceDto,
+  ) {
+    return this.portService.linkDesign(
+      req.user,
+      designId,
+      body.technicianServiceId,
+    );
   }
 }

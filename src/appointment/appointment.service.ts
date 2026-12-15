@@ -6,14 +6,42 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from 'src/prisma/prisma.service';
 import { CreateAppointmentDto } from './dto/create-appointment.dto';
-import { Appointment } from 'generated/prisma';
+import { Appointment, AppointmentStatus, Prisma } from 'generated/prisma';
 import { addMinutes, isAfter, isBefore, parseISO } from 'date-fns';
 import { Queue } from 'bullmq';
 import { InjectQueue } from '@nestjs/bullmq';
 import { AppConfig } from 'src/config/app.confif';
 
-@Injectable()
+const APPOINTMENT_STATUSES = new Set<string>(Object.values(AppointmentStatus));
 
+function isAppointmentStatus(value: string): value is AppointmentStatus {
+  return APPOINTMENT_STATUSES.has(value);
+}
+
+function isJsonObject(value: Prisma.JsonValue): value is Prisma.JsonObject {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function readDailyWindow(workingHours: Prisma.JsonValue): {
+  start: string;
+  end: string;
+} {
+  if (!isJsonObject(workingHours)) {
+    throw new BadRequestException(
+      'Technician working hours are not configured',
+    );
+  }
+  const start = workingHours.start;
+  const end = workingHours.end;
+  if (typeof start !== 'string' || typeof end !== 'string') {
+    throw new BadRequestException(
+      'Technician working hours are not configured',
+    );
+  }
+  return { start, end };
+}
+
+@Injectable()
 export class AppointmentService {
   constructor(
     private prismaService: PrismaService,
@@ -40,7 +68,7 @@ export class AppointmentService {
     const tech = await this.prismaService.user.findUnique({
       where: { id: techId },
     });
-    if (tech.role !== 'NAIL_TECH' || !tech)
+    if (!tech || tech.role !== 'NAIL_TECH')
       throw new ForbiddenException('Invalid or non-tech user');
 
     const client = await this.prismaService.user.findUnique({
@@ -53,12 +81,11 @@ export class AppointmentService {
     const end = addMinutes(start, service.durationMinutes); //duration 60 → start=10:00, end=11:00.
 
     //validate working hours
-    const [startH, startM] = techProfile.workingHours.start
-      .split(':')
-      .map(Number);
+    const dailyWindow = readDailyWindow(techProfile.workingHours);
+    const [startH, startM] = dailyWindow.start.split(':').map(Number);
     //example ['09', '00'] becomes [9, 0], and ['17', '00'] becomes [17, 0].
 
-    const [endH, endM] = techProfile.workingHours.end.split(':').map(Number);
+    const [endH, endM] = dailyWindow.end.split(':').map(Number);
     const workStart = new Date(start);
     const workEnd = new Date(start);
 
@@ -118,27 +145,40 @@ export class AppointmentService {
   //   });
   // }
   async confirmAppointment(id: string): Promise<Appointment> {
-    const appointment = await this.prismaService.appointment.findUnique({
+    const existing = await this.prismaService.appointment.findUnique({
       where: { id },
-      data:{status:"CONFIRMED"},
-      include: { client: true },
-
     });
-    if (!appointment) throw new NotFoundException('Not appoitnment found');
+    if (!existing) throw new NotFoundException('Not appoitnment found');
+    if (existing.status !== 'PENDING') {
+      throw new BadRequestException(
+        `Only pending appointments can be confirmed. Current status: ${existing.status}`,
+      );
+    }
+    const appointment = await this.prismaService.appointment.update({
+      where: { id },
+      data: { status: 'CONFIRMED' },
+      include: { client: true },
+    });
 
-    const reminderTime = 
-      new Date(appointment.startAt).getTime() -24 *60*60*1000
+    const reminderTime =
+      new Date(appointment.startAt).getTime() - 24 * 60 * 60 * 1000;
     const delayReminder = Math.max(0, reminderTime - Date.now());
-    await this.reminderQueue.add("sendReminder",{appointmentId:id},{delay:delayReminder})
+    await this.reminderQueue.add(
+      'sendReminder',
+      { appointmentId: id },
+      { delay: delayReminder },
+    );
 
-    const cancelTime = 
-      new Date(appointment.startAt).getTime() + 
-        AppConfig.graceMinutes*60_00 // use appConfig
-    const delayCancel = Math.max(0, cancelTime-Date.now())
-    await this.autoCancelQueue.add("autoCancel", {appointmentId:id}, {delay:delayCancel})
+    const cancelTime =
+      new Date(appointment.startAt).getTime() + AppConfig.graceMinutes * 60_000;
+    const delayCancel = Math.max(0, cancelTime - Date.now());
+    await this.autoCancelQueue.add(
+      'autoCancel',
+      { appointmentId: id },
+      { delay: delayCancel },
+    );
 
-
-    return appointment
+    return appointment;
   }
   async denyAppointment(id: string, reason: string): Promise<Appointment> {
     const appointment = await this.prismaService.appointment.findUnique({
@@ -162,10 +202,15 @@ export class AppointmentService {
     from?: string,
     to?: string,
   ): Promise<Appointment[]> {
-    const where: any = {};
+    const where: Prisma.AppointmentWhereInput = {};
     if (role === 'CLIENT') where.clientId = userId;
     else if (role === 'NAIL_TECH') where.techId = userId;
-    if (status) where.status = status;
+    if (status) {
+      if (!isAppointmentStatus(status)) {
+        throw new BadRequestException('Invalid appointment status');
+      }
+      where.status = status;
+    }
     if (from || to) {
       where.startAt = {};
       if (from) where.startAt.gte = new Date(from);
@@ -182,20 +227,22 @@ export class AppointmentService {
     });
   }
   async checkInAppointment(id: string): Promise<{ message: string }> {
-    const appt = await this.prismaService.appointment.findUnique({ where: { id },include: { checkins: true } });
+    const appt = await this.prismaService.appointment.findUnique({
+      where: { id },
+      include: { checkins: true },
+    });
 
     if (!appt) {
       throw new NotFoundException('Appointment not found');
     }
 
     await this.prismaService.checkin.create({
-      data:{appointmentId:id}
-    })
+      data: { appointmentId: id },
+    });
     await this.prismaService.appointment.update({
       where: { id },
-      data: { status: 'CHECKED_IN' }
-      });
-      return { message: 'Check-in successful!' };
-      }
-  
+      data: { status: 'CHECKED_IN' },
+    });
+    return { message: 'Check-in successful!' };
+  }
 }

@@ -1,11 +1,13 @@
 # compiled output
 /dist
+*.tsbuildinfo
 /node_modules
 /build
 
 # Logs
 logs
 *.log
+dump.rdb
 npm-debug.log*
 pnpm-debug.log*
 yarn-debug.log*
@@ -56,3 +58,4 @@ pids
 report.[0-9]*.[0-9]*.[0-9]*.[0-9]*.json
 
 /generated/prisma
+*.tsbuildinfo

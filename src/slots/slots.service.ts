@@ -1,4 +1,8 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { PrismaService } from 'src/prisma/prisma.service';
 import { addMinutes, isBefore } from 'date-fns';
 
@@ -40,7 +44,7 @@ export class SlotsService {
     if (!service) throw new NotFoundException('Service Not Found');
 
     // ✅ Step 5: Find availability for this tech on that date
- 
+
     const availability = await this.prismaService.availability.findMany({
       where: {
         techId,
@@ -50,42 +54,46 @@ export class SlotsService {
       },
     });
 
-    if (!availability)
+    if (availability.length === 0)
       throw new NotFoundException('Tech is not available for this date');
 
     // ✅ Step 6: Get buffer + service duration
     const buffer = tech.bufferMinutes ?? 15;
     const serviceDuration = service.durationMinutes;
 
-    // ✅ Step 7: Generate available slots
+    // ✅ Step 7: Generate available slots from each availability window
     const slots: { startAt: Date; endAt: Date }[] = [];
-    let slotStart = new Date(availability.startAt);
-    const slotEndBoundary = new Date(availability.endAt);
+    for (const window of availability) {
+      let slotStart = new Date(window.startAt);
+      const slotEndBoundary = new Date(window.endAt);
 
-    while (isBefore(addMinutes(slotStart, serviceDuration), slotEndBoundary)) {
-      const slotEnd = addMinutes(slotStart, serviceDuration);
+      while (
+        isBefore(addMinutes(slotStart, serviceDuration), slotEndBoundary)
+      ) {
+        const slotEnd = addMinutes(slotStart, serviceDuration);
 
-      // ✅ Step 8: Skip overlapping appointments
-      const overlapping = await this.prismaService.appointment.findFirst({
-        where: {
-          techId,
-          status: { in: ['PENDING', 'CONFIRMED'] },
-          OR: [
-            {
-              startAt: { lt: slotEnd },
-              endAt: { gt: slotStart },
-            },
-          ],
-        },
-      });
+        // ✅ Step 8: Skip overlapping appointments
+        const overlapping = await this.prismaService.appointment.findFirst({
+          where: {
+            techId,
+            status: { in: ['PENDING', 'CONFIRMED'] },
+            OR: [
+              {
+                startAt: { lt: slotEnd },
+                endAt: { gt: slotStart },
+              },
+            ],
+          },
+        });
 
-      if (!overlapping) {
-        // ✅ Only add free slots
-        slots.push({ startAt: slotStart, endAt: slotEnd });
+        if (!overlapping) {
+          // ✅ Only add free slots
+          slots.push({ startAt: slotStart, endAt: slotEnd });
+        }
+
+        // ✅ Step 9: Move to next slot (service + buffer)
+        slotStart = addMinutes(slotStart, serviceDuration + buffer);
       }
-
-      // ✅ Step 9: Move to next slot (service + buffer)
-      slotStart = addMinutes(slotStart, serviceDuration + buffer);
     }
 
     // ✅ Step 10: Return result

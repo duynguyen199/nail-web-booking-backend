@@ -4,10 +4,8 @@ import { SlotsController } from './slots.controller';
 import { PrismaModule } from 'src/prisma/prisma.module';
 
 @Module({
-  imports:[PrismaModule],
+  imports: [PrismaModule],
   providers: [SlotsService],
-  controllers: [SlotsController]
+  controllers: [SlotsController],
 })
-export class SlotsModule {
-
-}
+export class SlotsModule {}

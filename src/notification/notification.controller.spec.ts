@@ -8,7 +8,18 @@ describe('NotificationController', () => {
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
       controllers: [NotificationController],
-      providers: [NotificationService],
+      providers: [
+        {
+          provide: NotificationService,
+          useValue: {
+            createNotification: jest.fn(),
+            findAll: jest.fn(),
+            findByUser: jest.fn(),
+            update: jest.fn(),
+            remove: jest.fn(),
+          },
+        },
+      ],
     }).compile();
 
     controller = module.get<NotificationController>(NotificationController);

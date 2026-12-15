@@ -1,7 +1,5 @@
-import { OnModuleInit, OnModuleDestroy, Injectable } from '@nestjs/common';
-
-// Import PrismaClient from the generated client
-const { PrismaClient } = require('../../../generated/prisma');
+import { Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { PrismaClient } from '../../generated/prisma/index.js';
 
 @Injectable()
 export class PrismaService

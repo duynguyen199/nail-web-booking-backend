@@ -1,4 +1,3 @@
-
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
@@ -26,7 +25,9 @@ async function bootstrap() {
   if (process.env.NODE_ENV !== 'production') {
     const config = new DocumentBuilder()
       .setTitle('Nail Booking API')
-      .setDescription('API docs for Nail Booking (Auth, Services, Appointments, …)')
+      .setDescription(
+        'API docs for Nail Booking (Auth, Services, Appointments, …)',
+      )
       .setVersion('1.0.0')
       .addBearerAuth(
         { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' },
@@ -48,4 +49,7 @@ async function bootstrap() {
   console.log(`Server running on http://localhost:${port}`);
 }
 
-bootstrap();
+bootstrap().catch((error: unknown) => {
+  console.error(error);
+  process.exit(1);
+});
