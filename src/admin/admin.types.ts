@@ -84,6 +84,7 @@ export interface ReportRow {
   designUrl: string;
   designKey: string;
   techId: string;
+  designAvailable: boolean;
   reporterId: string;
   reporterUsername: string;
   reason: string;
@@ -101,9 +102,14 @@ export interface ReportSearch {
 export interface AuditRow {
   id: string;
   actorId: string;
+  actorUsername: string;
+  actorName: string;
   action: string;
   targetType: string;
   targetId: string | null;
+  targetUserId: string | null;
+  targetUsername: string | null;
+  targetName: string | null;
   metadata: Record<string, string | null> | null;
   createdAt: string;
 }

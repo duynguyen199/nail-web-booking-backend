@@ -305,7 +305,12 @@ enum DesignReportStatus {
 
 model DesignReport {
   id               String             @id @default(uuid())
-  portfolioImageId String
+  /// Original portfolio image id. Kept after the design is deleted.
+  designId         String
+  portfolioImageId String?
+  designUrl        String             @default("")
+  designKey        String             @default("")
+  techId           String             @default("")
   reporterId       String
   reason           String
   status           DesignReportStatus @default(OPEN)
@@ -313,24 +318,30 @@ model DesignReport {
   resolvedAt       DateTime?
   resolvedById     String?
 
-  portfolioImage PortfolioImage @relation(fields: [portfolioImageId], references: [id], onDelete: Cascade)
-  reporter       User           @relation("DesignReports", fields: [reporterId], references: [id], onDelete: Cascade)
-  resolver       User?          @relation("ResolvedDesignReports", fields: [resolvedById], references: [id], onDelete: SetNull)
+  portfolioImage PortfolioImage? @relation(fields: [portfolioImageId], references: [id], onDelete: SetNull)
+  reporter       User            @relation("DesignReports", fields: [reporterId], references: [id], onDelete: Cascade)
+  resolver       User?           @relation("ResolvedDesignReports", fields: [resolvedById], references: [id], onDelete: SetNull)
 
-  @@unique([reporterId, portfolioImageId])
+  @@unique([reporterId, designId])
   @@index([status])
   @@index([portfolioImageId])
+  @@index([designId])
 }
 
 model AdminAuditLog {
-  id         String   @id @default(uuid())
-  actorId    String
-  action     String
-  targetType String
-  targetId   String?
-  metadata   Json?
-  createdAt  DateTime @default(now())
-  actor      User     @relation(fields: [actorId], references: [id], onDelete: Cascade)
+  id             String   @id @default(uuid())
+  actorId        String
+  actorUsername  String   @default("")
+  actorName      String   @default("")
+  action         String
+  targetType     String
+  targetId       String?
+  targetUserId   String?
+  targetUsername String?
+  targetName     String?
+  metadata       Json?
+  createdAt      DateTime @default(now())
+  actor          User     @relation(fields: [actorId], references: [id], onDelete: Cascade)
 
   @@index([actorId])
   @@index([createdAt])

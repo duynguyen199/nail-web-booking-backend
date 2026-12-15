@@ -137,6 +137,20 @@ describe('AdminService', () => {
     expect(store.audits.map((entry) => entry.action)).toContain(
       'DESIGN_REMOVED',
     );
+    const keptReport = store.reports.find((item) => item.id === second.id);
+    expect(keptReport?.status).toBe('REMOVED');
+    expect(keptReport?.designAvailable).toBe(false);
+    expect(keptReport?.portfolioImageId).toBe('design-2');
+    expect(keptReport?.designUrl).toBe('https://example.com/design-2.jpg');
+    const listed = await service.listReports({});
+    expect(listed.data.map((item) => item.id)).toContain(second.id);
+    const audit = store.audits.find(
+      (entry) => entry.action === 'DESIGN_REMOVED',
+    );
+    expect(audit?.actorId).toBe('admin');
+    expect(audit?.actorUsername).toBe('admin');
+    expect(audit?.targetUserId).toBe('tech');
+    expect(audit?.targetUsername).toBe('tech');
   });
 });
 
@@ -304,6 +318,9 @@ class MemoryStore implements AdminStore {
     portfolioImageId: string;
     reporterId: string;
     reason: string;
+    designUrl: string;
+    designKey: string;
+    techId: string;
   }): Promise<ReportRow> {
     const duplicate = this.reports.find(
       (item) =>
@@ -319,9 +336,10 @@ class MemoryStore implements AdminStore {
     const row: ReportRow = {
       id: `report-${this.reports.length + 1}`,
       portfolioImageId: input.portfolioImageId,
-      designUrl: design?.url ?? '',
-      designKey: design?.key ?? '',
-      techId: design?.techId ?? '',
+      designUrl: input.designUrl || design?.url || '',
+      designKey: input.designKey || design?.key || '',
+      techId: input.techId || design?.techId || '',
+      designAvailable: true,
       reporterId: input.reporterId,
       reporterUsername: input.reporterId,
       reason: input.reason,
@@ -362,10 +380,28 @@ class MemoryStore implements AdminStore {
     return Promise.resolve(report);
   }
 
+  resolveOpenReports(designId: string, resolverId: string): Promise<void> {
+    if (resolverId.trim() === '') throw new Error('missing resolver');
+    for (const report of this.reports) {
+      if (report.portfolioImageId === designId && report.status === 'OPEN') {
+        report.status = 'REMOVED';
+        report.resolvedAt = new Date().toISOString();
+      }
+    }
+    return Promise.resolve();
+  }
+
   deleteDesign(id: string): Promise<DesignFiles> {
     const design = this.designs.find((item) => item.id === id);
     this.designs = this.designs.filter((item) => item.id !== id);
-    this.reports = this.reports.filter((item) => item.portfolioImageId !== id);
+    for (const report of this.reports) {
+      if (report.portfolioImageId !== id) continue;
+      if (report.status === 'OPEN') {
+        report.status = 'REMOVED';
+        report.resolvedAt = new Date().toISOString();
+      }
+      report.designAvailable = false;
+    }
     return Promise.resolve(design?.files ?? { key: '', photos: [] });
   }
 
@@ -376,12 +412,27 @@ class MemoryStore implements AdminStore {
     targetId: string | null;
     metadata: Record<string, string | null> | null;
   }): Promise<AuditRow> {
+    const actor = this.users.find((item) => item.id === entry.actorId);
+    const targetUserId =
+      entry.targetType === 'User'
+        ? entry.targetId
+        : (entry.metadata?.techId ??
+          this.designs.find((item) => item.id === entry.targetId)?.techId ??
+          null);
+    const target = targetUserId
+      ? this.users.find((item) => item.id === targetUserId)
+      : undefined;
     const row: AuditRow = {
       id: `audit-${this.audits.length + 1}`,
       actorId: entry.actorId,
+      actorUsername: actor?.username ?? '',
+      actorName: actor?.username ?? '',
       action: entry.action,
       targetType: entry.targetType,
       targetId: entry.targetId,
+      targetUserId,
+      targetUsername: target?.username ?? null,
+      targetName: target?.username ?? null,
       metadata: entry.metadata,
       createdAt: new Date().toISOString(),
     };

@@ -43,24 +43,39 @@ interface CategoryRecord {
 
 interface ReportRecord {
   id: string;
-  portfolioImageId: string;
+  designId: string;
+  portfolioImageId: string | null;
+  designUrl: string;
+  designKey: string;
+  techId: string;
   reporterId: string;
   reason: string;
   status: ReportStatus;
   createdAt: Date;
   resolvedAt: Date | null;
-  portfolioImage: { url: string; key: string; techId: string };
+  portfolioImage: { url: string; key: string; techId: string } | null;
   reporter: { username: string };
 }
 
 interface AuditRecord {
   id: string;
   actorId: string;
+  actorUsername: string;
+  actorName: string;
   action: string;
   targetType: string;
   targetId: string | null;
+  targetUserId: string | null;
+  targetUsername: string | null;
+  targetName: string | null;
   metadata: unknown;
   createdAt: Date;
+}
+
+interface PersonRecord {
+  id: string;
+  username: string;
+  name: string;
 }
 
 interface UserWhere {
@@ -171,7 +186,15 @@ interface AdminDatabase {
   };
   designReport: {
     create(args: {
-      data: { portfolioImageId: string; reporterId: string; reason: string };
+      data: {
+        portfolioImageId: string;
+        designId: string;
+        designUrl: string;
+        designKey: string;
+        techId: string;
+        reporterId: string;
+        reason: string;
+      };
       include: {
         portfolioImage: { select: { url: true; key: true; techId: true } };
         reporter: { select: { username: true } };
@@ -207,14 +230,27 @@ interface AdminDatabase {
         reporter: { select: { username: true } };
       };
     }): Promise<ReportRecord>;
+    updateMany(args: {
+      where: { portfolioImageId: string; status: 'OPEN' };
+      data: {
+        status: 'REMOVED';
+        resolvedAt: Date;
+        resolvedById: string;
+      };
+    }): Promise<unknown>;
   };
   adminAuditLog: {
     create(args: {
       data: {
         actorId: string;
+        actorUsername: string;
+        actorName: string;
         action: string;
         targetType: string;
         targetId: string | null;
+        targetUserId: string | null;
+        targetUsername: string | null;
+        targetName: string | null;
         metadata: Record<string, string | null> | null;
       };
     }): Promise<AuditRecord>;
@@ -230,8 +266,10 @@ interface AdminDatabase {
 
 export class PrismaAdminStore implements AdminStore {
   private readonly db: AdminDatabase;
+  private readonly prisma: PrismaService;
 
   constructor(prisma: PrismaService) {
+    this.prisma = prisma;
     this.db = prisma as unknown as AdminDatabase;
   }
 
@@ -385,10 +423,21 @@ export class PrismaAdminStore implements AdminStore {
     portfolioImageId: string;
     reporterId: string;
     reason: string;
+    designUrl: string;
+    designKey: string;
+    techId: string;
   }): Promise<ReportRow> {
     try {
       const created = await this.db.designReport.create({
-        data: input,
+        data: {
+          portfolioImageId: input.portfolioImageId,
+          designId: input.portfolioImageId,
+          designUrl: input.designUrl,
+          designKey: input.designKey,
+          techId: input.techId,
+          reporterId: input.reporterId,
+          reason: input.reason,
+        },
         include: reportInclude,
       });
       return toReport(created);
@@ -439,6 +488,20 @@ export class PrismaAdminStore implements AdminStore {
     return toReport(updated);
   }
 
+  async resolveOpenReports(
+    designId: string,
+    resolverId: string,
+  ): Promise<void> {
+    await this.db.designReport.updateMany({
+      where: { portfolioImageId: designId, status: 'OPEN' },
+      data: {
+        status: 'REMOVED',
+        resolvedAt: new Date(),
+        resolvedById: resolverId,
+      },
+    });
+  }
+
   async deleteDesign(id: string): Promise<DesignFiles> {
     const row = await this.db.portfolioImage.findUnique({
       where: { id },
@@ -456,8 +519,19 @@ export class PrismaAdminStore implements AdminStore {
     targetId: string | null;
     metadata: Record<string, string | null> | null;
   }): Promise<AuditRow> {
-    const created = await this.db.adminAuditLog.create({ data: entry });
-    return toAudit(created);
+    const actor = await this.person(entry.actorId);
+    const target = await this.targetPerson(entry);
+    const created = await this.db.adminAuditLog.create({
+      data: {
+        ...entry,
+        actorUsername: actor?.username ?? '',
+        actorName: actor?.name ?? '',
+        targetUserId: target?.id ?? null,
+        targetUsername: target?.username ?? null,
+        targetName: target?.name ?? null,
+      },
+    });
+    return toAudit(created, new Map());
   }
 
   async listAudit(
@@ -474,7 +548,79 @@ export class PrismaAdminStore implements AdminStore {
       }),
       this.db.adminAuditLog.count({ where }),
     ]);
-    return { rows: rows.map(toAudit), total };
+    const people = await this.people(rows);
+    return { rows: rows.map((row) => toAudit(row, people)), total };
+  }
+
+  private async person(id: string): Promise<PersonRecord | null> {
+    const user = await this.prisma.user.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        username: true,
+        clientProfile: { select: { fullName: true } },
+        nailTechProfile: { select: { businessName: true } },
+      },
+    });
+    if (!user) return null;
+    return {
+      id: user.id,
+      username: user.username,
+      name: personName(user),
+    };
+  }
+
+  private async targetPerson(entry: {
+    targetType: string;
+    targetId: string | null;
+    metadata: Record<string, string | null> | null;
+  }): Promise<PersonRecord | null> {
+    if (entry.targetType === 'User' && entry.targetId) {
+      return this.person(entry.targetId);
+    }
+    const techId = entry.metadata?.techId;
+    if (techId) return this.person(techId);
+    if (entry.targetType === 'PortfolioImage' && entry.targetId) {
+      const design = await this.prisma.portfolioImage.findUnique({
+        where: { id: entry.targetId },
+        select: { techId: true },
+      });
+      if (design) return this.person(design.techId);
+    }
+    return null;
+  }
+
+  private async people(
+    rows: AuditRecord[],
+  ): Promise<Map<string, PersonRecord>> {
+    const ids = new Set<string>();
+    for (const row of rows) {
+      ids.add(row.actorId);
+      if (row.targetUserId) ids.add(row.targetUserId);
+      if (row.targetType === 'User' && row.targetId) ids.add(row.targetId);
+      const techId = metadataOf(row.metadata)?.techId;
+      if (techId) ids.add(techId);
+    }
+    const map = new Map<string, PersonRecord>();
+    const wanted = [...ids].filter((id) => id !== '');
+    if (wanted.length === 0) return map;
+    const users = await this.prisma.user.findMany({
+      where: { id: { in: wanted } },
+      select: {
+        id: true,
+        username: true,
+        clientProfile: { select: { fullName: true } },
+        nailTechProfile: { select: { businessName: true } },
+      },
+    });
+    for (const user of users) {
+      map.set(user.id, {
+        id: user.id,
+        username: user.username,
+        name: personName(user),
+      });
+    }
+    return map;
   }
 }
 
@@ -531,12 +677,14 @@ function toCategory(row: CategoryRecord): CategoryRow {
 }
 
 function toReport(row: ReportRecord): ReportRow {
+  const image = row.portfolioImage;
   return {
     id: row.id,
-    portfolioImageId: row.portfolioImageId,
-    designUrl: row.portfolioImage.url,
-    designKey: row.portfolioImage.key,
-    techId: row.portfolioImage.techId,
+    portfolioImageId: row.designId,
+    designUrl: image?.url || row.designUrl,
+    designKey: image?.key || row.designKey,
+    techId: image?.techId || row.techId,
+    designAvailable: image !== null,
     reporterId: row.reporterId,
     reporterUsername: row.reporter.username,
     reason: row.reason,
@@ -546,16 +694,44 @@ function toReport(row: ReportRecord): ReportRow {
   };
 }
 
-function toAudit(row: AuditRecord): AuditRow {
+function toAudit(
+  row: AuditRecord,
+  people: Map<string, PersonRecord>,
+): AuditRow {
+  const actor = people.get(row.actorId);
+  const metadata = metadataOf(row.metadata);
+  const targetUserId =
+    row.targetUserId ??
+    (row.targetType === 'User' ? row.targetId : null) ??
+    metadata?.techId ??
+    null;
+  const target = targetUserId ? people.get(targetUserId) : undefined;
   return {
     id: row.id,
     actorId: row.actorId,
+    actorUsername: actor?.username || row.actorUsername,
+    actorName: actor?.name || row.actorName,
     action: row.action,
     targetType: row.targetType,
     targetId: row.targetId,
-    metadata: metadataOf(row.metadata),
+    targetUserId,
+    targetUsername: target?.username || row.targetUsername,
+    targetName: target?.name || row.targetName,
+    metadata,
     createdAt: row.createdAt.toISOString(),
   };
+}
+
+function personName(user: {
+  username: string;
+  clientProfile: { fullName: string | null } | null;
+  nailTechProfile: { businessName: string | null } | null;
+}): string {
+  const fullName = user.clientProfile?.fullName?.trim();
+  if (fullName) return fullName;
+  const businessName = user.nailTechProfile?.businessName?.trim();
+  if (businessName) return businessName;
+  return user.username;
 }
 
 function metadataOf(value: unknown): Record<string, string | null> | null {

@@ -1,0 +1,2261 @@
+# Nail booking API
+
+Generated from the running Swagger document at `/api/docs`. Interactive docs: `GET /api/docs`. Machine-readable spec: `docs/openapi.json`.
+
+The API base URL is the server origin. Send JSON unless an endpoint says `multipart/form-data`. Authenticated routes use `Authorization: Bearer <accessToken>`.
+
+## Global responses
+
+| Status | When |
+| --- | --- |
+| 400 | The body or query fails validation, the time is outside working hours, or the design does not match the service. |
+| 401 | The access token is missing or invalid. |
+| 403 | The signed-in role cannot perform the action, or the account is inactive or unverified. |
+| 404 | The user, design, appointment, image, or report does not exist. |
+| 409 | The time is already booked, the report is already resolved, or a unique value already exists. |
+
+Validation errors look like `{ "statusCode": 400, "message": ["field must be a UUID"], "error": "Bad Request" }`. A booking conflict looks like `{ "statusCode": 409, "message": "This time is already booked", "error": "Conflict" }`.
+
+## Authentication
+
+Register with `POST /auth/register` or `POST /auth/signup`. The same body works for both. A verification email is sent when SMTP is configured. `POST /auth/verify-email` with `{ "token" }` activates the account. `POST /auth/signin` accepts `{ "username", "password" }` where username may be the email. The response includes `accessToken`, `refreshToken`, and `user`. Send the access token on later requests. `POST /auth/refresh` with `{ "refreshToken" }` rotates it. `POST /auth/logout` revokes that refresh token. `POST /auth/logout-all` revokes every session for the caller.
+
+Roles are `CLIENT`, `NAIL_TECH`, and `ADMIN`. A technician is bookable only when `accountStatus` is `ACTIVE` and `technicianStatus` is `APPROVED`.
+
+## Booking, scheduling, and pricing
+
+`techId` stored on appointments, availability, prices, and designs is the technician user id. Requests may send a profile id. Responses return the user id.
+
+`GET /slots?techId&serviceId&date&portfolioImageId` is public. `date` is the technician local `YYYY-MM-DD`. The response includes `price`, `durationMinutes`, `currency`, `bufferMinutes`, `timeZone`, `closed` (`holiday`, `vacation`, or null), and `availableSlots` of `{ "startAt", "endAt" }`. A slot that ends exactly at closing is included.
+
+`POST /appointment` requires a client or administrator token.
+
+```json
+{
+  "clientId": "user-id",
+  "techId": "user-id-or-profile-id",
+  "serviceId": "catalog-service-id",
+  "portfolioImageId": "design-id",
+  "startAt": "2026-12-21T16:00:00.000Z",
+  "reason": "Gel manicure"
+}
+```
+
+The saved appointment includes `serviceName`, `price`, `durationMinutes`, `currency`, `bufferMinutes`, `technicianServiceId`, and `portfolioImageId`. Those fields stay when the offering price changes. Use them instead of the live catalog service.
+
+Lifecycle: `PATCH /appointment/:id/confirm`, `PATCH /appointment/:id/deny` with `{ "reason" }`, `POST /appointment/:id/cancel` with optional `{ "reason" }`, `POST /appointment/:id/reschedule` with `{ "startAt" }`, `POST /appointment/:id/checkin`, `PATCH /appointment/:id/complete`. Status values are `PENDING`, `CONFIRMED`, `DENIED`, `CANCELLED`, `RESCHEDULED`, `CHECKED_IN`, `COMPLETED`, and `NO_SHOW`. `DENIED` is the declined state. A client can cancel or reschedule a confirmed appointment only when it starts at least the configured notice hours later. Check-in is allowed from `CHECKIN_EARLY_MINUTES` before the start until the late threshold after it. A second check-in returns 409.
+
+## Reported designs and audit names
+
+`POST /design-reports` body is `{ "designId", "reason" }`. `reason` is 10 to 500 characters. `GET /admin/design-reports` stays successful after the design is deleted. A removed design is returned with `status: "REMOVED"`, `designAvailable: false`, and the saved `designUrl`, `designKey`, `techId`, and `portfolioImageId`.
+
+```json
+{
+  "data": [
+    {
+      "id": "report-id",
+      "portfolioImageId": "design-id",
+      "designUrl": "https://example.com/remove.jpg",
+      "designKey": "portfolio/remove.jpg",
+      "techId": "technician-user-id",
+      "designAvailable": false,
+      "reporterId": "client-user-id",
+      "reporterUsername": "client_admin",
+      "reason": "This photo is not a nail design.",
+      "status": "REMOVED",
+      "createdAt": "2026-12-15T20:00:00.000Z",
+      "resolvedAt": "2026-12-15T20:05:00.000Z"
+    }
+  ],
+  "page": 1,
+  "limit": 20,
+  "total": 1,
+  "totalPages": 1
+}
+```
+
+`GET /admin/audit-logs` includes the administrator and, when the action concerns a person, the target user. Ids and names are both present.
+
+```json
+{
+  "id": "audit-id",
+  "actorId": "admin-user-id",
+  "actorUsername": "studio_admin",
+  "actorName": "Studio Admin",
+  "action": "DESIGN_REMOVED",
+  "targetType": "PortfolioImage",
+  "targetId": "design-id",
+  "targetUserId": "technician-user-id",
+  "targetUsername": "tech_admin",
+  "targetName": "North Studio",
+  "metadata": {
+    "reportId": "report-id",
+    "techId": "technician-user-id"
+  },
+  "createdAt": "2026-12-15T20:05:00.000Z"
+}
+```
+
+`actorName` and `targetName` use the client full name, then the technician business name, then the username.
+
+## Endpoints
+
+### GET /admin/audit-logs
+
+
+Authentication: Bearer access token.
+Tag: admin.
+
+Parameters:
+
+- `query` `action` (string, optional)
+- `query` `page` (number, optional)
+- `query` `limit` (number, optional)
+
+Responses:
+
+- 200: Administrative audit log. Each row includes actorId with actorUsername and actorName, and targetUserId with targetUsername and targetName when the action concerns a user.
+- 401: Missing or invalid access token
+- 403: The signed-in role cannot perform this action
+
+### GET /admin/design-reports
+
+
+Authentication: Bearer access token.
+Tag: admin.
+
+Parameters:
+
+- `query` `status` (OPEN | DISMISSED | REMOVED, optional)
+- `query` `page` (number, optional)
+- `query` `limit` (number, optional)
+
+Responses:
+
+- 200: Reported portfolio designs. A removed design stays in the list with status REMOVED, designAvailable false, and the saved design url.
+- 401: Missing or invalid access token
+- 403: The signed-in role cannot perform this action
+
+### POST /admin/design-reports/{id}/dismiss
+
+
+Authentication: Bearer access token.
+Tag: admin.
+
+Parameters:
+
+- `path` `id` (string, required)
+
+Responses:
+
+- 200: Report dismissed and the design kept
+- 401: Missing or invalid access token
+- 403: The signed-in role cannot perform this action
+
+### POST /admin/design-reports/{id}/remove
+
+
+Authentication: Bearer access token.
+Tag: admin.
+
+Parameters:
+
+- `path` `id` (string, required)
+
+Responses:
+
+- 200: Reported design removed
+- 401: Missing or invalid access token
+- 403: The signed-in role cannot perform this action
+
+### GET /admin/service-categories
+
+
+Authentication: Bearer access token.
+Tag: admin.
+
+Parameters:
+
+- `query` `q` (string, optional)
+- `query` `page` (number, optional)
+- `query` `limit` (number, optional)
+
+Responses:
+
+- 200: Service categories
+- 401: Missing or invalid access token
+- 403: The signed-in role cannot perform this action
+
+### POST /admin/service-categories
+
+
+Authentication: Bearer access token.
+Tag: admin.
+
+Request (application/json):
+
+```json
+{
+  "name": "Gel",
+  "description": "Gel manicure and extensions"
+}
+```
+- `name` (string, required)
+- `description` (string, optional)
+
+Responses:
+
+- 200: Service category created
+- 401: Missing or invalid access token
+- 403: The signed-in role cannot perform this action
+
+### PATCH /admin/service-categories/{id}
+
+
+Authentication: Bearer access token.
+Tag: admin.
+
+Parameters:
+
+- `path` `id` (string, required)
+
+Request (application/json):
+
+```json
+{
+  "name": "Gel nails"
+}
+```
+- `name` (string, optional)
+- `description` (string, optional)
+- `isActive` (boolean, optional)
+
+Responses:
+
+- 200: Service category updated
+- 401: Missing or invalid access token
+- 403: The signed-in role cannot perform this action
+
+### DELETE /admin/service-categories/{id}
+
+
+Authentication: Bearer access token.
+Tag: admin.
+
+Parameters:
+
+- `path` `id` (string, required)
+
+Responses:
+
+- 200: Unused service category deleted
+- 401: Missing or invalid access token
+- 403: The signed-in role cannot perform this action
+
+### PATCH /admin/services/{id}/category
+
+
+Authentication: Bearer access token.
+Tag: admin.
+
+Parameters:
+
+- `path` `id` (string, required)
+
+Request (application/json):
+
+```json
+{
+  "categoryId": "550e8400-e29b-41d4-a716-446655440000"
+}
+```
+- `categoryId` (object, required)
+
+Responses:
+
+- 200: Catalog service assigned to a category
+- 401: Missing or invalid access token
+- 403: The signed-in role cannot perform this action
+
+### POST /admin/technicians/{id}/approve
+
+
+Authentication: Bearer access token.
+Tag: admin.
+
+Parameters:
+
+- `path` `id` (string, required)
+
+Request (application/json):
+
+```json
+{
+  "note": "Portfolio did not match the application"
+}
+```
+- `note` (string, optional)
+
+Responses:
+
+- 200: Nail technician approved
+- 401: Missing or invalid access token
+- 403: The signed-in role cannot perform this action
+
+### POST /admin/technicians/{id}/reject
+
+
+Authentication: Bearer access token.
+Tag: admin.
+
+Parameters:
+
+- `path` `id` (string, required)
+
+Request (application/json):
+
+```json
+{
+  "note": "Portfolio did not match the application"
+}
+```
+- `note` (string, optional)
+
+Responses:
+
+- 200: Nail technician rejected
+- 401: Missing or invalid access token
+- 403: The signed-in role cannot perform this action
+
+### GET /admin/users
+
+
+Authentication: Bearer access token.
+Tag: admin.
+
+Parameters:
+
+- `query` `q` (string, optional) — Match username, email, or phone
+- `query` `role` (CLIENT | NAIL_TECH | ADMIN, optional)
+- `query` `accountStatus` (ACTIVE | SUSPENDED | DISABLED, optional)
+- `query` `technicianStatus` (PENDING | APPROVED | REJECTED | SUSPENDED, optional)
+- `query` `page` (number, optional)
+- `query` `limit` (number, optional)
+
+Responses:
+
+- 200: Paginated user search for administrators
+- 401: Missing or invalid access token
+- 403: The signed-in role cannot perform this action
+
+### POST /admin/users/{id}/reactivate
+
+
+Authentication: Bearer access token.
+Tag: admin.
+
+Parameters:
+
+- `path` `id` (string, required)
+
+Request (application/json):
+
+```json
+{
+  "note": "Portfolio did not match the application"
+}
+```
+- `note` (string, optional)
+
+Responses:
+
+- 200: Account reactivated
+- 401: Missing or invalid access token
+- 403: The signed-in role cannot perform this action
+
+### POST /admin/users/{id}/suspend
+
+
+Authentication: Bearer access token.
+Tag: admin.
+
+Parameters:
+
+- `path` `id` (string, required)
+
+Request (application/json):
+
+```json
+{
+  "note": "Portfolio did not match the application"
+}
+```
+- `note` (string, optional)
+
+Responses:
+
+- 200: Account suspended and sessions revoked
+- 401: Missing or invalid access token
+- 403: The signed-in role cannot perform this action
+
+### POST /appointment
+
+Book a technician. techId is the technician user id or profile id and is stored as the user id. Price, duration, currency, service name, and design are snapshotted.
+
+Authentication: Bearer access token.
+Tag: Appointment.
+
+Request (application/json):
+
+```json
+{
+  "clientId": "bba083a7-3014-419a-b8ed-dec3033ca305",
+  "techId": "d47c3ff5-c0f9-48ee-83ec-8830d7f7282f",
+  "serviceId": "1413fa94-b292-4b02-8ab0-4f03942f72a9",
+  "startAt": "2025-10-12T10:00:00.000Z",
+  "reason": "Full manicure with nail art"
+}
+```
+
+```json
+{
+  "clientId": "string",
+  "techId": "string",
+  "serviceId": "string",
+  "startAt": "2025-10-12T10:00:00.000Z",
+  "reason": "Full manicure with nail art and cuticle treatment"
+}
+```
+- `clientId` (string, required)
+- `techId` (string, required)
+- `serviceId` (string, required)
+- `startAt` (string, required) — Start time of the appointment (must fit within availability)
+- `reason` (string, optional) — Optional note or reason for booking (e.g., "Full manicure with nail art")
+- `portfolioImageId` (string, optional) — Portfolio design to book. It must belong to the technician and be linked to the selected service.
+
+Responses:
+
+- 201: Pending appointment with price and duration snapshots
+- 409: The technician is already booked for that time
+- 401: Missing or invalid access token
+- 403: The signed-in role cannot perform this action
+
+### GET /appointment
+
+
+Authentication: Bearer access token.
+Tag: Appointment.
+
+Parameters:
+
+- `query` `status` (string, optional)
+- `query` `from` (string, optional)
+- `query` `to` (string, optional)
+
+Responses:
+
+- 200:
+- 401: Missing or invalid access token
+- 403: The signed-in role cannot perform this action
+
+### POST /appointment/{id}/cancel
+
+Cancel a pending or confirmed appointment. A client must cancel a confirmed appointment before the notice window.
+
+Authentication: Bearer access token.
+Tag: Appointment.
+
+Parameters:
+
+- `path` `id` (string, required)
+
+Request (application/json):
+
+```json
+{
+  "reason": "I need a different day"
+}
+```
+- `reason` (string, optional)
+
+Responses:
+
+- 201:
+- 401: Missing or invalid access token
+- 403: The signed-in role cannot perform this action
+
+### POST /appointment/{id}/checkin
+
+Client checks in for appointment (within 30min grace window)
+
+Authentication: Bearer access token.
+Tag: Appointment.
+
+Parameters:
+
+- `path` `id` (string, required)
+
+Responses:
+
+- 201:
+- 401: Missing or invalid access token
+- 403: The signed-in role cannot perform this action
+
+### PATCH /appointment/{id}/complete
+
+Complete a confirmed or checked-in appointment
+
+Authentication: Bearer access token.
+Tag: Appointment.
+
+Parameters:
+
+- `path` `id` (string, required)
+
+Responses:
+
+- 200:
+- 401: Missing or invalid access token
+- 403: The signed-in role cannot perform this action
+
+### PATCH /appointment/{id}/confirm
+
+Confirm an appointment (Tech or Admin only)
+
+Authentication: Bearer access token.
+Tag: Appointment.
+
+Parameters:
+
+- `path` `id` (string, required) — Appointment ID to confirm
+
+Responses:
+
+- 200: Appointment successfully confirmed
+- 401: Missing or invalid access token
+- 403: The signed-in role cannot perform this action
+
+### PATCH /appointment/{id}/deny
+
+Deny an appointment (Tech or Admin only)
+
+Authentication: Bearer access token.
+Tag: Appointment.
+
+Parameters:
+
+- `path` `id` (string, required) — Appointment ID to deny
+
+Request (application/json):
+
+```json
+{
+  "reason": "Overlapping appointment with another client"
+}
+```
+
+```json
+{
+  "reason": "Tech is unavailable at this time "
+}
+```
+- `reason` (string, required) — Reason for nail tech can deny appointmnet
+
+Responses:
+
+- 200: Appointment successfully denied
+- 401: Missing or invalid access token
+- 403: The signed-in role cannot perform this action
+
+### POST /appointment/{id}/reschedule
+
+Move an appointment. The previous row becomes RESCHEDULED and a new pending appointment keeps the original price and duration.
+
+Authentication: Bearer access token.
+Tag: Appointment.
+
+Parameters:
+
+- `path` `id` (string, required)
+
+Request (application/json):
+
+```json
+{
+  "startAt": "2026-12-22T15:00:00.000Z"
+}
+```
+- `startAt` (string, required)
+
+Responses:
+
+- 409: The new time is already booked
+- 401: Missing or invalid access token
+- 403: The signed-in role cannot perform this action
+
+### POST /auth/admin-only
+
+
+Authentication: Bearer access token.
+Tag: auth.
+
+Responses:
+
+- 200: Admin-only action
+- 401: Missing or invalid access token
+- 403: The signed-in role cannot perform this action
+
+### POST /auth/admins
+
+
+Authentication: Public.
+Tag: auth.
+
+Request (application/json):
+
+```json
+{
+  "username": "studio_admin",
+  "password": "StrongP@ssw0rd",
+  "email": "admin@example.com",
+  "phoneNumber": "+12025550123"
+}
+```
+- `username` (string, required)
+- `password` (string, required)
+- `email` (string, required)
+- `phoneNumber` (string, required)
+- `avatarUrl` (string, optional)
+
+Responses:
+
+- 201: Admin created with the server provision key. Not public registration.
+
+### POST /auth/forgot-password
+
+
+Authentication: Public.
+Tag: auth.
+
+Request (application/json):
+
+```json
+{
+  "email": "abc@gmail.com"
+}
+```
+- `email` (string, required)
+
+Responses:
+
+- 204:
+
+### POST /auth/logout
+
+
+Authentication: Public.
+Tag: auth.
+
+Request (application/json):
+
+```json
+{
+  "refreshToken": "string"
+}
+```
+- `refreshToken` (string, required)
+
+Responses:
+
+- 204:
+
+### POST /auth/logout-all
+
+
+Authentication: Bearer access token.
+Tag: auth.
+
+Responses:
+
+- 204:
+- 401: Missing or invalid access token
+- 403: The signed-in role cannot perform this action
+
+### GET /auth/me
+
+
+Authentication: Bearer access token.
+Tag: auth.
+
+Responses:
+
+- 200: Current user
+- 401: Missing or invalid access token
+- 403: The signed-in role cannot perform this action
+
+### PATCH /auth/me
+
+
+Authentication: Bearer access token.
+Tag: auth.
+
+Request (application/json):
+
+```json
+{
+  "phoneNumber": "+12025550123",
+  "avatarUrl": "https://example.com/avatar.jpg"
+}
+```
+- `phoneNumber` (string, optional)
+- `avatarUrl` (string, optional)
+
+Responses:
+
+- 200:
+- 401: Missing or invalid access token
+- 403: The signed-in role cannot perform this action
+
+### POST /auth/refresh
+
+
+Authentication: Public.
+Tag: auth.
+
+Request (application/json):
+
+```json
+{
+  "refreshToken": "string"
+}
+```
+- `refreshToken` (string, required)
+
+Responses:
+
+- 200:
+
+### POST /auth/register
+
+
+Authentication: Public.
+Tag: auth.
+
+Request (application/json):
+
+```json
+{
+  "username": "duy_nguyen",
+  "password": "StrongP@ssw0rd",
+  "email": "abc@gmail.com",
+  "phoneNumber": "+12025550123",
+  "role": "CLIENT",
+  "avatarUrl": "https://example.com/avatar.jpg"
+}
+```
+- `username` (string, required)
+- `password` (string, required)
+- `email` (string, required)
+- `phoneNumber` (string, required)
+- `role` (CLIENT | NAIL_TECH, required)
+- `avatarUrl` (string, optional)
+
+Responses:
+
+- 201: Account created. Verify email before sign-in.
+
+### POST /auth/resend-verification
+
+
+Authentication: Public.
+Tag: auth.
+
+Request (application/json):
+
+```json
+{
+  "email": "abc@gmail.com"
+}
+```
+- `email` (string, required)
+
+Responses:
+
+- 204:
+
+### POST /auth/reset-password
+
+
+Authentication: Public.
+Tag: auth.
+
+Request (application/json):
+
+```json
+{
+  "token": "string",
+  "password": "NewP@ssw0rd1"
+}
+```
+- `token` (string, required)
+- `password` (string, required)
+
+Responses:
+
+- 204:
+
+### POST /auth/signin
+
+
+Authentication: Public.
+Tag: auth.
+
+Request (application/json):
+
+```json
+{
+  "username": "duy_nguyen",
+  "password": "StrongP@ssw0rd"
+}
+```
+- `username` (string, required) — Username or email address
+- `password` (string, required)
+
+Responses:
+
+- 200: Signed in with username or email
+- 401: Wrong username or password
+- 403: Unverified or inactive account
+
+### POST /auth/signup
+
+
+Authentication: Public.
+Tag: auth.
+
+Request (application/json):
+
+```json
+{
+  "username": "duy_nguyen",
+  "password": "StrongP@ssw0rd",
+  "email": "abc@gmail.com",
+  "phoneNumber": "+12025550123",
+  "role": "CLIENT",
+  "avatarUrl": "https://example.com/avatar.jpg"
+}
+```
+- `username` (string, required)
+- `password` (string, required)
+- `email` (string, required)
+- `phoneNumber` (string, required)
+- `role` (CLIENT | NAIL_TECH, required)
+- `avatarUrl` (string, optional)
+
+Responses:
+
+- 201: Same as POST /auth/register. Public roles are CLIENT and NAIL_TECH only.
+
+### PATCH /auth/users/{id}/account-status
+
+
+Authentication: Bearer access token.
+Tag: auth.
+
+Parameters:
+
+- `path` `id` (string, required)
+
+Request (application/json):
+
+```json
+{
+  "status": "ACTIVE"
+}
+```
+- `status` (ACTIVE | SUSPENDED | DISABLED, required)
+
+Responses:
+
+- 200:
+- 401: Missing or invalid access token
+- 403: The signed-in role cannot perform this action
+
+### PATCH /auth/users/{id}/role
+
+
+Authentication: Bearer access token.
+Tag: auth.
+
+Parameters:
+
+- `path` `id` (string, required)
+
+Request (application/json):
+
+```json
+{
+  "role": "CLIENT"
+}
+```
+- `role` (CLIENT | NAIL_TECH | ADMIN, required)
+
+Responses:
+
+- 200:
+- 401: Missing or invalid access token
+- 403: The signed-in role cannot perform this action
+
+### PATCH /auth/users/{id}/technician-status
+
+
+Authentication: Bearer access token.
+Tag: auth.
+
+Parameters:
+
+- `path` `id` (string, required)
+
+Request (application/json):
+
+```json
+{
+  "status": "PENDING"
+}
+```
+- `status` (PENDING | APPROVED | REJECTED | SUSPENDED, required)
+
+Responses:
+
+- 200:
+- 401: Missing or invalid access token
+- 403: The signed-in role cannot perform this action
+
+### POST /auth/verify-email
+
+
+Authentication: Public.
+Tag: auth.
+
+Request (application/json):
+
+```json
+{
+  "token": "string"
+}
+```
+- `token` (string, required) — Opaque token from the email
+
+Responses:
+
+- 200: Email verified
+
+### POST /availability
+
+
+Authentication: Bearer access token.
+Tag: Availability.
+
+Request (application/json):
+
+```json
+{
+  "techId": "1b2c3d4e-5678-90ab-cdef-1234567890ab",
+  "startAt": "2025-10-05T09:00:00.000Z",
+  "endAt": "2025-10-05T17:00:00.000Z",
+  "status": "AVAILABLE"
+}
+```
+- `techId` (string, required) — The Nail Tech's profile ID (UUID).
+- `startAt` (string, required) — Start time of the availability slot (ISO 8601 date string).
+- `endAt` (string, required) — End time of the availability slot (ISO 8601 date string).
+- `status` (AVAILABLE | BUSY | LUNCH | ON_HOLD, required) — Status of the availability slot.
+
+Responses:
+
+- 200: Availability successfully created
+- 401: Missing or invalid access token
+- 403: The signed-in role cannot perform this action
+
+### GET /availability
+
+
+Authentication: Bearer access token.
+Tag: Availability.
+
+Responses:
+
+- 200: List of all availabilities
+- 401: Missing or invalid access token
+- 403: The signed-in role cannot perform this action
+
+### PATCH /availability/{id}/status
+
+
+Authentication: Bearer access token.
+Tag: Availability.
+
+Parameters:
+
+- `path` `id` (string, required)
+
+Request (application/json):
+
+```json
+{
+  "status": "AVAILABLE"
+}
+```
+- `status` (AVAILABLE | BUSY | LUNCH | ON_HOLD, optional)
+
+Responses:
+
+- 200: Status successfully updated
+- 401: Missing or invalid access token
+- 403: The signed-in role cannot perform this action
+
+### POST /design-reports
+
+
+Authentication: Bearer access token.
+Tag: design-reports.
+
+Request (application/json):
+
+```json
+{
+  "designId": "550e8400-e29b-41d4-a716-446655440000",
+  "reason": "This photo is not a nail design."
+}
+```
+- `designId` (string, required)
+- `reason` (string, required)
+
+Responses:
+
+- 200: Portfolio design reported for review
+- 401: Missing or invalid access token
+- 403: The signed-in role cannot perform this action
+
+### POST /images/appointments/{appointmentId}
+
+
+Authentication: Bearer access token.
+Tag: images.
+
+Parameters:
+
+- `path` `appointmentId` (string, required)
+
+Request (multipart/form-data):
+
+```json
+{
+  "file": "<file>"
+}
+```
+- `file` (string, required)
+
+Responses:
+
+- 200: Private appointment reference image stored
+- 401: Missing or invalid access token
+- 403: The signed-in role cannot perform this action
+
+### POST /images/avatar
+
+
+Authentication: Bearer access token.
+Tag: images.
+
+Request (multipart/form-data):
+
+```json
+{
+  "file": "<file>"
+}
+```
+- `file` (string, required)
+
+Responses:
+
+- 200: Profile image uploaded or replaced
+- 401: Missing or invalid access token
+- 403: The signed-in role cannot perform this action
+
+### POST /images/cover
+
+
+Authentication: Bearer access token.
+Tag: images.
+
+Request (multipart/form-data):
+
+```json
+{
+  "file": "<file>"
+}
+```
+- `file` (string, required)
+
+Responses:
+
+- 200: Business cover image uploaded or replaced
+- 401: Missing or invalid access token
+- 403: The signed-in role cannot perform this action
+
+### POST /images/inspiration
+
+
+Authentication: Bearer access token.
+Tag: images.
+
+Request (multipart/form-data):
+
+```json
+{
+  "file": "<file>"
+}
+```
+- `file` (string, required)
+
+Responses:
+
+- 200: Private client inspiration image stored
+- 401: Missing or invalid access token
+- 403: The signed-in role cannot perform this action
+
+### POST /images/maintenance/cleanup
+
+
+Authentication: Bearer access token.
+Tag: images.
+
+Responses:
+
+- 200: Deletes unreferenced uploads in the managed prefixes after the grace period
+- 401: Missing or invalid access token
+- 403: The signed-in role cannot perform this action
+
+### POST /images/portfolio/{designId}
+
+
+Authentication: Bearer access token.
+Tag: images.
+
+Parameters:
+
+- `path` `designId` (string, required)
+
+Request (multipart/form-data):
+
+```json
+{
+  "file": "<file>"
+}
+```
+- `file` (string, required)
+
+Responses:
+
+- 200: Photo added to a portfolio design
+- 401: Missing or invalid access token
+- 403: The signed-in role cannot perform this action
+
+### POST /images/{id}
+
+
+Authentication: Bearer access token.
+Tag: images.
+
+Parameters:
+
+- `path` `id` (string, required)
+
+Request (multipart/form-data):
+
+```json
+{
+  "file": "<file>"
+}
+```
+- `file` (string, required)
+
+Responses:
+
+- 200: Owned image replaced
+- 401: Missing or invalid access token
+- 403: The signed-in role cannot perform this action
+
+### GET /images/{id}
+
+
+Authentication: Public.
+Tag: images.
+
+Parameters:
+
+- `path` `id` (string, required)
+
+Responses:
+
+- 200: Image metadata. Private images require access.
+
+### DELETE /images/{id}
+
+
+Authentication: Bearer access token.
+Tag: images.
+
+Parameters:
+
+- `path` `id` (string, required)
+
+Responses:
+
+- 200: Owned image deleted
+- 401: Missing or invalid access token
+- 403: The signed-in role cannot perform this action
+
+### GET /images/{id}/content
+
+
+Authentication: Public.
+Tag: images.
+
+Parameters:
+
+- `path` `id` (string, required)
+
+Responses:
+
+- 200: Image bytes. Private images require access.
+
+### GET /images/{id}/thumbnail
+
+
+Authentication: Public.
+Tag: images.
+
+Parameters:
+
+- `path` `id` (string, required)
+
+Responses:
+
+- 200: Thumbnail bytes. Private images require access.
+
+### GET /nail-tech-profile
+
+
+Authentication: Public.
+Tag: nail-tech-profile.
+
+Parameters:
+
+- `query` `sortYearOfExp` (string, optional)
+- `query` `yearOfExp` (number, optional)
+- `query` `limit` (string, optional)
+- `query` `page` (string, optional)
+
+Responses:
+
+- 200: Approved technicians. Pending technicians are omitted.
+
+### POST /nail-tech-profile/create
+
+
+Authentication: Bearer access token.
+Tag: nail-tech-profile.
+
+Request (application/json):
+
+```json
+{
+  "userId": "550e8400-e29b-41d4-a716-446655440000",
+  "bio": "I am a manicurist can do acrylic",
+  "yearOfExp": 5,
+  "ratingAvg": 4.5,
+  "bufferMinutes": 15,
+  "workingHours": {
+    "monday": [
+      "09:00-12:00",
+      "13:00-17:00"
+    ],
+    "tuesday": [
+      "10:00-18:00"
+    ]
+  },
+  "businessName": "Mina Nails",
+  "specialties": [
+    "gel"
+  ],
+  "timeZone": "America/New_York"
+}
+```
+- `userId` (string, required) — User Id of a nail tech FK
+- `bio` (string, optional) — bio of a nail tech
+- `yearOfExp` (number, required) — Year of Experience
+- `ratingAvg` (number, required) — Rating of nail tech
+- `bufferMinutes` (number, required) — Buffer time between appointments (minutes)
+- `workingHours` (object, required) — Weekly hours. Weekday keys accept "09:00-17:00" ranges. A canonical document may include week, holidays, vacations, and timeZone. A legacy { start, end } applies to every day.
+- `businessName` (string, optional)
+- `description` (string, optional)
+- `profilePictureUrl` (string, optional)
+- `coverImageUrl` (string, optional)
+- `specialties` (array, optional)
+- `location` (string, optional)
+- `timeZone` (string, optional)
+- `socialLinks` (object, optional)
+
+Responses:
+
+- 200: Technician profile created. Picture and cover fields are URLs. Portfolio images stay on /portfolio and catalog services stay on /services.
+- 401: Missing or invalid access token
+- 403: The signed-in role cannot perform this action
+
+### GET /nail-tech-profile/{id}
+
+
+Authentication: Public.
+Tag: nail-tech-profile.
+
+Parameters:
+
+- `path` `id` (string, required)
+
+Responses:
+
+- 200: Public technician profile and portfolio
+
+### POST /notification
+
+Create a new notification
+
+Authentication: Public.
+Tag: notifications.
+
+Request (application/json):
+
+```json
+{
+  "userId": "user-123",
+  "type": "PORTFOLIO_UPLOAD",
+  "title": "New appointment booked",
+  "body": "Client John booked an appointment"
+}
+```
+- `userId` (string, required) — User ID receiving the notification
+- `type` (PORTFOLIO_UPLOAD | APPOINTMENT_CREATED | APPOINTMENT_CONFIRMED | APPOINTMENT_DENIED | GENERAL | APPOINTMENT_CHECKED_IN | APPOINTMENT_CANCELLED | APPOINTMENT_NO_SHOW | APPOINTMENT_RESCHEDULED, required) — Type of the notification
+- `title` (string, required) — Notification title
+- `body` (string, optional)
+
+Responses:
+
+- 201: Notification created successfully
+
+### GET /notification
+
+Get all notifications
+
+Authentication: Public.
+Tag: notifications.
+
+Responses:
+
+- 200: List of all notifications
+
+### DELETE /notification/{id}
+
+
+Authentication: Public.
+Tag: notifications.
+
+Parameters:
+
+- `path` `id` (string, required)
+
+Responses:
+
+- 200:
+
+### PATCH /notification/{id}/read
+
+Mark notification as read
+
+Authentication: Public.
+Tag: notifications.
+
+Parameters:
+
+- `path` `id` (string, required) — Notification ID
+
+Responses:
+
+- 200: Notification marked as read
+
+### GET /notification/{userId}
+
+Get notifications by user ID
+
+Authentication: Public.
+Tag: notifications.
+
+Parameters:
+
+- `path` `userId` (string, required) — User ID to filter notifications
+
+Responses:
+
+- 200: List of user-specific notifications
+
+### PATCH /portfolio/designs/{designId}/service
+
+Link a design to this technician’s service, or clear the price
+
+Authentication: Bearer access token.
+Tag: portfolio.
+
+Parameters:
+
+- `path` `designId` (string, required)
+
+Request (application/json):
+
+```json
+{
+  "technicianServiceId": "8f14e45e-ceea-467a-9a36-dedd4bf1d7f1"
+}
+```
+- `technicianServiceId` (object, required) — Technician service to show on this design. Null leaves the design unpriced.
+
+Responses:
+
+- 200:
+- 401: Missing or invalid access token
+- 403: The signed-in role cannot perform this action
+
+### POST /portfolio/{id}/portfolio
+
+Upload a portfolio design photo for the signed-in technician
+
+Authentication: Bearer access token.
+Tag: portfolio.
+
+Parameters:
+
+- `path` `id` (string, required)
+
+Request (multipart/form-data):
+
+```json
+{
+  "file": "<file>"
+}
+```
+- `file` (string, required)
+
+Responses:
+
+- 201:
+- 401: Missing or invalid access token
+- 403: The signed-in role cannot perform this action
+
+### GET /portfolio/{id}/portfolio
+
+Public portfolio for a nail tech, including each design’s price and photos
+
+Authentication: Public.
+Tag: portfolio.
+
+Parameters:
+
+- `path` `id` (string, required)
+
+Responses:
+
+- 200: Designs newest first. service is null when the design has no active technician price. photos lists the stored images for that design.
+
+### GET /profiles/me/client
+
+
+Authentication: Bearer access token.
+Tag: profiles.
+
+Responses:
+
+- 200: Current client profile
+- 401: Missing or invalid access token
+- 403: The signed-in role cannot perform this action
+
+### PATCH /profiles/me/client
+
+
+Authentication: Bearer access token.
+Tag: profiles.
+
+Request (application/json):
+
+```json
+{
+  "fullName": "Mina Nguyen",
+  "email": "mina@example.com",
+  "phoneNumber": "+12025550123",
+  "avatarUrl": "https://example.com/avatar.jpg"
+}
+```
+- `fullName` (string, optional)
+- `email` (string, optional)
+- `phoneNumber` (string, optional)
+- `avatarUrl` (object, optional)
+- `nailPreferences` (object, optional)
+
+Responses:
+
+- 200: Updated client profile
+- 401: Missing or invalid access token
+- 403: The signed-in role cannot perform this action
+
+### POST /profiles/me/client/favorites
+
+
+Authentication: Bearer access token.
+Tag: profiles.
+
+Request (application/json):
+
+```json
+{
+  "designId": "string"
+}
+```
+- `designId` (string, required)
+
+Responses:
+
+- 200: Design added to favorites
+- 401: Missing or invalid access token
+- 403: The signed-in role cannot perform this action
+
+### DELETE /profiles/me/client/favorites/{designId}
+
+
+Authentication: Bearer access token.
+Tag: profiles.
+
+Parameters:
+
+- `path` `designId` (string, required)
+
+Responses:
+
+- 200: Design removed from favorites
+- 401: Missing or invalid access token
+- 403: The signed-in role cannot perform this action
+
+### GET /profiles/me/technician
+
+
+Authentication: Bearer access token.
+Tag: profiles.
+
+Responses:
+
+- 200: Current technician profile, including portfolio designs. Catalog services stay on GET /services.
+- 401: Missing or invalid access token
+- 403: The signed-in role cannot perform this action
+
+### PATCH /profiles/me/technician
+
+
+Authentication: Bearer access token.
+Tag: profiles.
+
+Request (application/json):
+
+```json
+{
+  "businessName": "Mina Nails",
+  "description": "Gel, acrylic, and nail art.",
+  "bio": "Ten years behind the table.",
+  "profilePictureUrl": "https://example.com/profile.jpg",
+  "coverImageUrl": "https://example.com/cover.jpg",
+  "yearOfExp": 8,
+  "specialties": [
+    "gel",
+    "nail art"
+  ],
+  "location": "Arlington, VA",
+  "timeZone": "America/New_York",
+  "bufferMinutes": 15,
+  "workingHours": {
+    "timeZone": "America/New_York",
+    "week": {
+      "monday": [
+        {
+          "start": "09:00",
+          "end": "12:00"
+        },
+        {
+          "start": "13:00",
+          "end": "17:00"
+        }
+      ],
+      "sunday": []
+    },
+    "holidays": [
+      {
+        "date": "2026-12-25",
+        "name": "Christmas"
+      }
+    ],
+    "vacations": [
+      {
+        "startDate": "2026-12-28",
+        "endDate": "2026-12-30"
+      }
+    ]
+  }
+}
+```
+- `businessName` (object, optional)
+- `description` (object, optional)
+- `bio` (object, optional)
+- `profilePictureUrl` (object, optional)
+- `coverImageUrl` (object, optional)
+- `yearOfExp` (number, optional)
+- `specialties` (array, optional)
+- `location` (object, optional)
+- `timeZone` (object, optional)
+- `socialLinks` (object, optional)
+- `bufferMinutes` (number, optional)
+- `workingHours` (object, optional) — Weekly hours. Weekday keys accept "09:00-17:00" ranges. A canonical document may include week, holidays, vacations, and timeZone. A legacy { start, end } applies to every day. An empty day is a day off. Two ranges on one day leave a lunch gap.
+
+Responses:
+
+- 200: Updated technician profile. Picture and cover are URLs. File upload is not part of this API.
+- 401: Missing or invalid access token
+- 403: The signed-in role cannot perform this action
+
+### GET /services
+
+
+Authentication: Public.
+Tag: services.
+
+Parameters:
+
+- `query` `page` (number, optional) — Page number for pagination
+- `query` `limit` (number, optional) — Number of items per page
+- `query` `sortPrice` (string, optional) — Sort by price (asc or desc)
+- `query` `price` (number, optional) — Filter by maximum price
+
+Responses:
+
+- 200: List of services retrieved successfully.
+
+### POST /services/create
+
+
+Authentication: Bearer access token.
+Tag: services.
+
+Request (application/json):
+
+```json
+{
+  "name": "Manicure",
+  "description": "Manicure is cutting and shaping nails",
+  "durationMinutes": 30,
+  "price": 55.5,
+  "isActive": true
+}
+```
+- `name` (string, required) — Service name
+- `description` (string, optional) — Service description
+- `durationMinutes` (number, required) — Duration of the service in minutes
+- `price` (number, required) — Price of the service in USD
+- `isActive` (boolean, required) — Whether the service is active
+
+Responses:
+
+- 200: Service created successfully.
+- 401: Missing or invalid access token
+- 403: The signed-in role cannot perform this action
+
+### POST /services/technician
+
+
+Authentication: Bearer access token.
+Tag: services.
+
+Request (application/json):
+
+```json
+{
+  "techId": "d47c3ff5-c0f9-48ee-83ec-8830d7f7282f",
+  "serviceId": "1413fa94-b292-4b02-8ab0-4f03942f72a9",
+  "price": 85,
+  "durationMinutes": 75
+}
+```
+- `techId` (string, optional) — Technician user id. Admins must send it. A nail tech may omit it and prices their own services.
+- `serviceId` (string, required) — Catalog service this technician is pricing
+- `price` (number, required) — This technician’s price in US dollars
+- `durationMinutes` (number, required) — This technician’s duration in minutes
+
+Responses:
+
+- 200: Technician price and duration saved for a catalog service.
+- 401: Missing or invalid access token
+- 403: The signed-in role cannot perform this action
+
+### GET /services/technician
+
+
+Authentication: Public.
+Tag: services.
+
+Parameters:
+
+- `query` `techId` (string, required)
+
+Responses:
+
+- 200: Prices and durations this technician has set.
+
+### DELETE /services/{id}
+
+
+Authentication: Bearer access token.
+Tag: services.
+
+Parameters:
+
+- `path` `id` (string, required)
+
+Responses:
+
+- 200: Service removed successfully.
+- 401: Missing or invalid access token
+- 403: The signed-in role cannot perform this action
+
+### PATCH /services/{id}
+
+
+Authentication: Bearer access token.
+Tag: services.
+
+Parameters:
+
+- `path` `id` (string, required)
+
+Request (application/json):
+
+```json
+{
+  "name": "Manicure",
+  "description": "Manicure is cutting and shaping nails",
+  "durationMinutes": 30,
+  "price": 55.5,
+  "isActive": true
+}
+```
+- `name` (string, optional) — Service name
+- `description` (string, optional) — Service description
+- `durationMinutes` (number, optional) — Duration of the service in minutes
+- `price` (number, optional) — Price of the service in USD
+- `isActive` (boolean, optional) — Whether the service is active
+
+Responses:
+
+- 200: Service updated successfully.
+- 401: Missing or invalid access token
+- 403: The signed-in role cannot perform this action
+
+### GET /slots
+
+
+Authentication: Public.
+Tag: Slots.
+
+Parameters:
+
+- `query` `techId` (string, required)
+- `query` `serviceId` (string, required)
+- `query` `date` (string, required) — Technician-local calendar date, YYYY-MM-DD. A full timestamp is converted into that time zone.
+- `query` `portfolioImageId` (string, optional) — Optional design. It must be linked to this technician and service.
+
+Responses:
+
+- 200: Open slots for the technician user id. techId may be a user id or a profile id; the response techId is always the user id. A slot that ends exactly at closing is included. price, durationMinutes, and currency come from that technician.
+
+## Schema catalog
+
+### AccountStatusDto
+
+```json
+{
+  "status": "ACTIVE"
+}
+```
+- `status` (ACTIVE | SUSPENDED | DISABLED, required)
+
+### AdminNoteDto
+
+```json
+{
+  "note": "Portfolio did not match the application"
+}
+```
+- `note` (string, optional)
+
+### AssignCategoryDto
+
+```json
+{
+  "categoryId": "550e8400-e29b-41d4-a716-446655440000"
+}
+```
+- `categoryId` (object, required)
+
+### CancelAppointmentDto
+
+```json
+{
+  "reason": "I need a different day"
+}
+```
+- `reason` (string, optional)
+
+### CreateAppointmentDto
+
+```json
+{
+  "clientId": "string",
+  "techId": "string",
+  "serviceId": "string",
+  "startAt": "2025-10-12T10:00:00.000Z",
+  "reason": "Full manicure with nail art and cuticle treatment"
+}
+```
+- `clientId` (string, required)
+- `techId` (string, required)
+- `serviceId` (string, required)
+- `startAt` (string, required) — Start time of the appointment (must fit within availability)
+- `reason` (string, optional) — Optional note or reason for booking (e.g., "Full manicure with nail art")
+- `portfolioImageId` (string, optional) — Portfolio design to book. It must belong to the technician and be linked to the selected service.
+
+### CreateAvailabilityDto
+
+```json
+{
+  "techId": "1b2c3d4e-5678-90ab-cdef-1234567890ab",
+  "startAt": "2025-10-05T09:00:00.000Z",
+  "endAt": "2025-10-05T17:00:00.000Z",
+  "status": "AVAILABLE"
+}
+```
+- `techId` (string, required) — The Nail Tech's profile ID (UUID).
+- `startAt` (string, required) — Start time of the availability slot (ISO 8601 date string).
+- `endAt` (string, required) — End time of the availability slot (ISO 8601 date string).
+- `status` (AVAILABLE | BUSY | LUNCH | ON_HOLD, required) — Status of the availability slot.
+
+### CreateCategoryDto
+
+```json
+{
+  "name": "Gel",
+  "description": "Gel manicure and extensions"
+}
+```
+- `name` (string, required)
+- `description` (string, optional)
+
+### CreateDesignReportDto
+
+```json
+{
+  "designId": "550e8400-e29b-41d4-a716-446655440000",
+  "reason": "This photo is not a nail design."
+}
+```
+- `designId` (string, required)
+- `reason` (string, required)
+
+### CreateNailTechProfileDto
+
+```json
+{
+  "userId": "550e8400-e29b-41d4-a716-446655440000",
+  "bio": "I am a manicurist can do acrylic",
+  "yearOfExp": 5,
+  "ratingAvg": 4.5,
+  "bufferMinutes": 15,
+  "workingHours": {
+    "monday": [
+      "09:00-12:00",
+      "13:00-17:00"
+    ],
+    "tuesday": [
+      "10:00-18:00"
+    ]
+  },
+  "businessName": "Mina Nails",
+  "specialties": [
+    "gel"
+  ],
+  "timeZone": "America/New_York"
+}
+```
+- `userId` (string, required) — User Id of a nail tech FK
+- `bio` (string, optional) — bio of a nail tech
+- `yearOfExp` (number, required) — Year of Experience
+- `ratingAvg` (number, required) — Rating of nail tech
+- `bufferMinutes` (number, required) — Buffer time between appointments (minutes)
+- `workingHours` (object, required) — Weekly hours. Weekday keys accept "09:00-17:00" ranges. A canonical document may include week, holidays, vacations, and timeZone. A legacy { start, end } applies to every day.
+- `businessName` (string, optional)
+- `description` (string, optional)
+- `profilePictureUrl` (string, optional)
+- `coverImageUrl` (string, optional)
+- `specialties` (array, optional)
+- `location` (string, optional)
+- `timeZone` (string, optional)
+- `socialLinks` (object, optional)
+
+### CreateNotificationDto
+
+```json
+{
+  "userId": "user-123",
+  "type": "PORTFOLIO_UPLOAD",
+  "title": "New appointment booked",
+  "body": "Client John booked an appointment"
+}
+```
+- `userId` (string, required) — User ID receiving the notification
+- `type` (PORTFOLIO_UPLOAD | APPOINTMENT_CREATED | APPOINTMENT_CONFIRMED | APPOINTMENT_DENIED | GENERAL | APPOINTMENT_CHECKED_IN | APPOINTMENT_CANCELLED | APPOINTMENT_NO_SHOW | APPOINTMENT_RESCHEDULED, required) — Type of the notification
+- `title` (string, required) — Notification title
+- `body` (string, optional)
+
+### CreateServiceDto
+
+```json
+{
+  "name": "Manicure",
+  "description": "Manicure is cutting and shaping nails",
+  "durationMinutes": 30,
+  "price": 55.5,
+  "isActive": true
+}
+```
+- `name` (string, required) — Service name
+- `description` (string, optional) — Service description
+- `durationMinutes` (number, required) — Duration of the service in minutes
+- `price` (number, required) — Price of the service in USD
+- `isActive` (boolean, required) — Whether the service is active
+
+### CreateTechnicianServiceDto
+
+```json
+{
+  "techId": "d47c3ff5-c0f9-48ee-83ec-8830d7f7282f",
+  "serviceId": "1413fa94-b292-4b02-8ab0-4f03942f72a9",
+  "price": 85,
+  "durationMinutes": 75
+}
+```
+- `techId` (string, optional) — Technician user id. Admins must send it. A nail tech may omit it and prices their own services.
+- `serviceId` (string, required) — Catalog service this technician is pricing
+- `price` (number, required) — This technician’s price in US dollars
+- `durationMinutes` (number, required) — This technician’s duration in minutes
+
+### DenyAppointmentDto
+
+```json
+{
+  "reason": "Tech is unavailable at this time "
+}
+```
+- `reason` (string, required) — Reason for nail tech can deny appointmnet
+
+### EmailDto
+
+```json
+{
+  "email": "abc@gmail.com"
+}
+```
+- `email` (string, required)
+
+### FavoriteDesignDto
+
+```json
+{
+  "designId": "string"
+}
+```
+- `designId` (string, required)
+
+### LinkPortfolioServiceDto
+
+```json
+{
+  "technicianServiceId": "8f14e45e-ceea-467a-9a36-dedd4bf1d7f1"
+}
+```
+- `technicianServiceId` (object, required) — Technician service to show on this design. Null leaves the design unpriced.
+
+### NailPreferencesDto
+
+```json
+{
+  "shapes": [
+    "almond",
+    "square"
+  ],
+  "lengths": [
+    "short",
+    "medium"
+  ],
+  "colors": [
+    "black",
+    "nude"
+  ],
+  "notes": "Gel only, no acrylic"
+}
+```
+- `shapes` (array, optional)
+- `lengths` (array, optional)
+- `colors` (array, optional)
+- `notes` (string, optional)
+
+### ProvisionAdminDto
+
+```json
+{
+  "username": "studio_admin",
+  "password": "StrongP@ssw0rd",
+  "email": "admin@example.com",
+  "phoneNumber": "+12025550123"
+}
+```
+- `username` (string, required)
+- `password` (string, required)
+- `email` (string, required)
+- `phoneNumber` (string, required)
+- `avatarUrl` (string, optional)
+
+### RefreshTokenDto
+
+```json
+{
+  "refreshToken": "string"
+}
+```
+- `refreshToken` (string, required)
+
+### RegisterDto
+
+```json
+{
+  "username": "duy_nguyen",
+  "password": "StrongP@ssw0rd",
+  "email": "abc@gmail.com",
+  "phoneNumber": "+12025550123",
+  "role": "CLIENT",
+  "avatarUrl": "https://example.com/avatar.jpg"
+}
+```
+- `username` (string, required)
+- `password` (string, required)
+- `email` (string, required)
+- `phoneNumber` (string, required)
+- `role` (CLIENT | NAIL_TECH, required)
+- `avatarUrl` (string, optional)
+
+### RescheduleAppointmentDto
+
+```json
+{
+  "startAt": "2026-12-22T15:00:00.000Z"
+}
+```
+- `startAt` (string, required)
+
+### ResetPasswordDto
+
+```json
+{
+  "token": "string",
+  "password": "NewP@ssw0rd1"
+}
+```
+- `token` (string, required)
+- `password` (string, required)
+
+### RoleChangeDto
+
+```json
+{
+  "role": "CLIENT"
+}
+```
+- `role` (CLIENT | NAIL_TECH | ADMIN, required)
+
+### SignInDTO
+
+```json
+{
+  "username": "duy_nguyen",
+  "password": "StrongP@ssw0rd"
+}
+```
+- `username` (string, required) — Username or email address
+- `password` (string, required)
+
+### SocialLinksDto
+
+```json
+{
+  "instagram": "https://instagram.com/mina.nails",
+  "website": "https://minanails.example"
+}
+```
+- `instagram` (object, optional)
+- `facebook` (object, optional)
+- `tiktok` (object, optional)
+- `website` (object, optional)
+
+### TechnicianStatusDto
+
+```json
+{
+  "status": "PENDING"
+}
+```
+- `status` (PENDING | APPROVED | REJECTED | SUSPENDED, required)
+
+### TokenDto
+
+```json
+{
+  "token": "string"
+}
+```
+- `token` (string, required) — Opaque token from the email
+
+### UpdateCategoryDto
+
+```json
+{
+  "name": "Gel nails"
+}
+```
+- `name` (string, optional)
+- `description` (string, optional)
+- `isActive` (boolean, optional)
+
+### UpdateClientProfileDto
+
+```json
+{
+  "fullName": "Mina Nguyen",
+  "email": "mina@example.com",
+  "phoneNumber": "+12025550123",
+  "avatarUrl": "https://example.com/avatar.jpg"
+}
+```
+- `fullName` (string, optional)
+- `email` (string, optional)
+- `phoneNumber` (string, optional)
+- `avatarUrl` (object, optional)
+- `nailPreferences` (object, optional)
+
+### UpdateMeDto
+
+```json
+{
+  "phoneNumber": "+12025550123",
+  "avatarUrl": "https://example.com/avatar.jpg"
+}
+```
+- `phoneNumber` (string, optional)
+- `avatarUrl` (string, optional)
+
+### UpdateServiceDto
+
+```json
+{
+  "name": "Manicure",
+  "description": "Manicure is cutting and shaping nails",
+  "durationMinutes": 30,
+  "price": 55.5,
+  "isActive": true
+}
+```
+- `name` (string, optional) — Service name
+- `description` (string, optional) — Service description
+- `durationMinutes` (number, optional) — Duration of the service in minutes
+- `price` (number, optional) — Price of the service in USD
+- `isActive` (boolean, optional) — Whether the service is active
+
+### UpdateTechnicianProfileDto
+
+```json
+{
+  "businessName": "Mina Nails",
+  "description": "Gel, acrylic, and nail art.",
+  "bio": "Ten years behind the table.",
+  "profilePictureUrl": "https://example.com/profile.jpg",
+  "coverImageUrl": "https://example.com/cover.jpg",
+  "yearOfExp": 8,
+  "specialties": [
+    "gel",
+    "nail art"
+  ],
+  "location": "Arlington, VA",
+  "timeZone": "America/New_York",
+  "bufferMinutes": 15,
+  "workingHours": {
+    "timeZone": "America/New_York",
+    "week": {
+      "monday": [
+        {
+          "start": "09:00",
+          "end": "12:00"
+        },
+        {
+          "start": "13:00",
+          "end": "17:00"
+        }
+      ],
+      "sunday": []
+    },
+    "holidays": [
+      {
+        "date": "2026-12-25",
+        "name": "Christmas"
+      }
+    ],
+    "vacations": [
+      {
+        "startDate": "2026-12-28",
+        "endDate": "2026-12-30"
+      }
+    ]
+  }
+}
+```
+- `businessName` (object, optional)
+- `description` (object, optional)
+- `bio` (object, optional)
+- `profilePictureUrl` (object, optional)
+- `coverImageUrl` (object, optional)
+- `yearOfExp` (number, optional)
+- `specialties` (array, optional)
+- `location` (object, optional)
+- `timeZone` (object, optional)
+- `socialLinks` (object, optional)
+- `bufferMinutes` (number, optional)
+- `workingHours` (object, optional) — Weekly hours. Weekday keys accept "09:00-17:00" ranges. A canonical document may include week, holidays, vacations, and timeZone. A legacy { start, end } applies to every day. An empty day is a day off. Two ranges on one day leave a lunch gap.
