@@ -19,11 +19,13 @@ export const S3_CLIENT = 'S3_CLIENT';
           endpoint,
           forcePathStyle, // quan trọng cho MinIO
           credentials: { accessKeyId, secretAccessKey },
+          // WHEN_REQUIRED keeps uploads compatible with MinIO and local S3 servers.
+          requestChecksumCalculation: 'WHEN_REQUIRED',
+          responseChecksumValidation: 'WHEN_REQUIRED',
         });
       },
     },
   ],
   exports: [S3_CLIENT],
-
 })
 export class S3Module {}
