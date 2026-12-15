@@ -1,200 +1,342 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { addMinutes, parseISO } from 'date-fns';
+import {
+  Appointment,
+  AppointmentStatus,
+  NotificationType,
+  Prisma,
+} from 'generated/prisma';
+import { NotificationService } from 'src/notification/notification.service';
 import { PrismaService } from 'src/prisma/prisma.service';
+import { JobDispatch } from 'src/queue/job-dispatch';
+import { readSchedulingPolicy } from 'src/scheduling/policy';
+import { ScheduleService } from 'src/scheduling/schedule.service';
 import { CreateAppointmentDto } from './dto/create-appointment.dto';
-import { Appointment, AppointmentStatus, Prisma } from 'generated/prisma';
-import { addMinutes, isAfter, isBefore, parseISO } from 'date-fns';
-import { Queue } from 'bullmq';
-import { InjectQueue } from '@nestjs/bullmq';
-import { AppConfig } from 'src/config/app.confif';
 
 const APPOINTMENT_STATUSES = new Set<string>(Object.values(AppointmentStatus));
+
+const TRANSITIONS: Record<AppointmentStatus, readonly AppointmentStatus[]> = {
+  PENDING: [
+    AppointmentStatus.CONFIRMED,
+    AppointmentStatus.DENIED,
+    AppointmentStatus.CANCELLED,
+    AppointmentStatus.RESCHEDULED,
+  ],
+  CONFIRMED: [
+    AppointmentStatus.CHECKED_IN,
+    AppointmentStatus.CANCELLED,
+    AppointmentStatus.NO_SHOW,
+    AppointmentStatus.COMPLETED,
+    AppointmentStatus.RESCHEDULED,
+  ],
+  CHECKED_IN: [AppointmentStatus.COMPLETED],
+  DENIED: [],
+  CANCELLED: [],
+  COMPLETED: [],
+  NO_SHOW: [],
+  RESCHEDULED: [],
+};
+
+export type BookingActor = {
+  id: string;
+  role: 'CLIENT' | 'NAIL_TECH' | 'ADMIN';
+};
 
 function isAppointmentStatus(value: string): value is AppointmentStatus {
   return APPOINTMENT_STATUSES.has(value);
 }
 
-function isJsonObject(value: Prisma.JsonValue): value is Prisma.JsonObject {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
+function isExclusionViolation(error: unknown): boolean {
+  return (
+    errorText(error, 0).includes('23P01') ||
+    errorText(error, 0).includes('Appointment_no_overlap')
+  );
 }
 
-function readDailyWindow(workingHours: Prisma.JsonValue): {
-  start: string;
-  end: string;
-} {
-  if (!isJsonObject(workingHours)) {
-    throw new BadRequestException(
-      'Technician working hours are not configured',
-    );
-  }
-  const start = workingHours.start;
-  const end = workingHours.end;
-  if (typeof start !== 'string' || typeof end !== 'string') {
-    throw new BadRequestException(
-      'Technician working hours are not configured',
-    );
-  }
-  return { start, end };
+function errorText(error: unknown, depth: number): string {
+  if (depth > 4 || typeof error !== 'object' || error === null) return '';
+  const record = error as {
+    message?: unknown;
+    meta?: unknown;
+    cause?: unknown;
+  };
+  return `${readable(record.message)} ${JSON.stringify(record.meta ?? '')} ${errorText(record.cause, depth + 1)}`;
 }
 
 @Injectable()
 export class AppointmentService {
   constructor(
-    private prismaService: PrismaService,
-    @InjectQueue('reminderQueue') private reminderQueue: Queue,
-
-    @InjectQueue('autoCancel') private readonly autoCancelQueue: Queue,
+    private readonly prismaService: PrismaService,
+    private readonly schedule: ScheduleService,
+    private readonly jobs: JobDispatch,
+    private readonly notifications: NotificationService,
   ) {}
 
-  async makeAppoinment(
+  async makeAppointment(
+    actor: BookingActor,
     createAppointmentDto: CreateAppointmentDto,
   ): Promise<Appointment> {
-    const { clientId, serviceId, techId, startAt, reason } =
+    const { clientId, serviceId, techId, startAt, reason, portfolioImageId } =
       createAppointmentDto;
-    const service = await this.prismaService.service.findUnique({
-      where: { id: serviceId },
-    });
-    if (!service) throw new NotFoundException('Service not found');
-
-    const techProfile = await this.prismaService.nailTechProfile.findUnique({
-      where: { userId: techId },
-    });
-    if (!techProfile) throw new NotFoundException('Nail tech not found');
-
-    const tech = await this.prismaService.user.findUnique({
-      where: { id: techId },
-    });
-    if (!tech || tech.role !== 'NAIL_TECH')
-      throw new ForbiddenException('Invalid or non-tech user');
-
+    if (actor.role === 'CLIENT' && actor.id !== clientId) {
+      throw new ForbiddenException('You can only book for yourself');
+    }
     const client = await this.prismaService.user.findUnique({
       where: { id: clientId },
     });
     if (!client || client.role !== 'CLIENT') {
       throw new ForbiddenException('Invalid or non-client user');
     }
-    const start = parseISO(startAt); //Client passes startAt (e.g., 2025-10-12T10:00:00.000Z).
-    const end = addMinutes(start, service.durationMinutes); //duration 60 → start=10:00, end=11:00.
-
-    //validate working hours
-    const dailyWindow = readDailyWindow(techProfile.workingHours);
-    const [startH, startM] = dailyWindow.start.split(':').map(Number);
-    //example ['09', '00'] becomes [9, 0], and ['17', '00'] becomes [17, 0].
-
-    const [endH, endM] = dailyWindow.end.split(':').map(Number);
-    const workStart = new Date(start);
-    const workEnd = new Date(start);
-
-    workStart.setUTCHours(startH, startM, 0, 0);
-    //.setUTCHours(startH, startM, 0, 0): Sets the time components of workStart to the working hours start time:
-    workEnd.setUTCHours(endH, endM, 0, 0);
-
-    //Ensures the entire appointment duration fits within the technician's working hours.
-    if (isBefore(start, workStart) || isAfter(end, workEnd)) {
-      throw new BadRequestException('Appointment times outside working hours');
+    if (client.accountStatus !== 'ACTIVE') {
+      throw new ForbiddenException('Account is not active');
     }
-
-    const overlapping = await this.prismaService.appointment.findFirst({
-      where: {
-        techId,
-        status: { in: ['PENDING', 'CONFIRMED'] },
-        OR: [{ startAt: { lt: end }, endAt: { gt: start } }],
-      },
-    });
-    if (overlapping) throw new BadRequestException('This time is booked');
-
-    const buffer = techProfile.bufferMinutes ?? 15;
-    const bufferConflict = await this.prismaService.appointment.findFirst({
-      where: {
-        techId,
-        status: { in: ['PENDING', 'CONFIRMED'] },
-        OR: [
-          { endAt: { gt: addMinutes(start, -buffer), lt: start } },
-          { startAt: { lt: addMinutes(end, buffer), gt: end } },
-        ],
-      },
-    });
-    if (bufferConflict)
-      throw new BadRequestException(
-        `Must respect ${buffer}-minute buffer between bookings`,
-      );
-    return this.prismaService.appointment.create({
-      data: {
-        clientId,
-        techId,
-        serviceId,
-        startAt: start,
-        endAt: end,
-        reason,
-        status: 'PENDING',
-      },
-    });
+    const start = parseISO(startAt);
+    if (Number.isNaN(start.getTime())) {
+      throw new BadRequestException('Invalid start time');
+    }
+    if (start.getTime() < Date.now()) {
+      throw new BadRequestException('Appointments cannot start in the past');
+    }
+    const quote = await this.schedule.quote(
+      techId,
+      serviceId,
+      portfolioImageId,
+    );
+    const end = addMinutes(start, quote.durationMinutes);
+    try {
+      return await this.prismaService.$transaction(async (tx) => {
+        await this.schedule.lockTechnician(tx, quote.techUserId);
+        await this.schedule.assertBookable(tx, {
+          techUserId: quote.techUserId,
+          start,
+          end,
+          bufferMinutes: quote.bufferMinutes,
+        });
+        return tx.appointment.create({
+          data: {
+            clientId,
+            techId: quote.techUserId,
+            serviceId: quote.serviceId,
+            technicianServiceId: quote.technicianServiceId,
+            portfolioImageId: quote.portfolioImageId,
+            serviceName: quote.serviceName,
+            price: quote.price,
+            durationMinutes: quote.durationMinutes,
+            currency: quote.currency,
+            bufferMinutes: quote.bufferMinutes,
+            startAt: start,
+            endAt: end,
+            reason,
+            status: AppointmentStatus.PENDING,
+          },
+        });
+      });
+    } catch (error: unknown) {
+      if (isExclusionViolation(error)) {
+        throw new ConflictException('This time is already booked');
+      }
+      throw error;
+    }
   }
-  // async getAllAppointment(): Promise<Appointment[]> {
-  //   return this.prismaService.appointment.findMany({
-  //     include: {
-  //       client: { select: { username: true, email: true } },
-  //       tech: { select: { username: true, email: true } },
-  //       service: true,
-  //     },
-  //     orderBy: { startAt: 'asc' },
-  //   });
-  // }
-  async confirmAppointment(id: string): Promise<Appointment> {
-    const existing = await this.prismaService.appointment.findUnique({
-      where: { id },
-    });
-    if (!existing) throw new NotFoundException('Not appoitnment found');
-    if (existing.status !== 'PENDING') {
-      throw new BadRequestException(
-        `Only pending appointments can be confirmed. Current status: ${existing.status}`,
+
+  async confirmAppointment(
+    actor: BookingActor,
+    id: string,
+  ): Promise<Appointment> {
+    const existing = await this.requireAppointment(id);
+    this.assertOwner(actor, existing);
+    if (actor.role === 'CLIENT') {
+      throw new ForbiddenException(
+        'You do not have permission for this action',
       );
     }
+    this.assertTransition(existing.status, AppointmentStatus.CONFIRMED);
     const appointment = await this.prismaService.appointment.update({
       where: { id },
-      data: { status: 'CONFIRMED' },
-      include: { client: true },
+      data: { status: AppointmentStatus.CONFIRMED },
     });
-
-    const reminderTime =
-      new Date(appointment.startAt).getTime() - 24 * 60 * 60 * 1000;
-    const delayReminder = Math.max(0, reminderTime - Date.now());
-    await this.reminderQueue.add(
-      'sendReminder',
-      { appointmentId: id },
-      { delay: delayReminder },
+    await this.jobs.scheduleAppointment(appointment.id, appointment.startAt);
+    await this.notify(
+      appointment.clientId,
+      NotificationType.APPOINTMENT_CONFIRMED,
+      'Appointment confirmed',
+      'Your nail appointment is confirmed.',
     );
-
-    const cancelTime =
-      new Date(appointment.startAt).getTime() + AppConfig.graceMinutes * 60_000;
-    const delayCancel = Math.max(0, cancelTime - Date.now());
-    await this.autoCancelQueue.add(
-      'autoCancel',
-      { appointmentId: id },
-      { delay: delayCancel },
-    );
-
     return appointment;
   }
-  async denyAppointment(id: string, reason: string): Promise<Appointment> {
-    const appointment = await this.prismaService.appointment.findUnique({
-      where: { id },
-    });
-    if (!appointment) throw new NotFoundException('No appointment found');
-    if (appointment.status !== 'PENDING') {
-      throw new BadRequestException(
-        `Only pending appointments can be confirmed. Current status: ${appointment.status}`,
+
+  async denyAppointment(
+    actor: BookingActor,
+    id: string,
+    reason: string,
+  ): Promise<Appointment> {
+    const existing = await this.requireAppointment(id);
+    this.assertOwner(actor, existing);
+    if (actor.role === 'CLIENT') {
+      throw new ForbiddenException(
+        'You do not have permission for this action',
       );
     }
-    return this.prismaService.appointment.update({
+    this.assertTransition(existing.status, AppointmentStatus.DENIED);
+    const appointment = await this.prismaService.appointment.update({
       where: { id },
-      data: { status: 'DENIED', reason },
+      data: { status: AppointmentStatus.DENIED, reason },
     });
+    await this.jobs.cancelAppointmentJobs(existing.id, existing.startAt);
+    await this.notify(
+      appointment.clientId,
+      NotificationType.APPOINTMENT_DENIED,
+      'Appointment declined',
+      reason,
+    );
+    return appointment;
   }
+
+  async cancelAppointment(
+    actor: BookingActor,
+    id: string,
+    reason?: string,
+  ): Promise<Appointment> {
+    const existing = await this.requireAppointment(id);
+    this.assertOwner(actor, existing);
+    this.assertTransition(existing.status, AppointmentStatus.CANCELLED);
+    this.assertNotice(
+      actor,
+      existing,
+      readSchedulingPolicy().cancellationNoticeHours,
+      'cancelled',
+    );
+    const appointment = await this.prismaService.appointment.update({
+      where: { id },
+      data: {
+        status: AppointmentStatus.CANCELLED,
+        ...(reason === undefined ? {} : { reason }),
+      },
+    });
+    await this.jobs.cancelAppointmentJobs(existing.id, existing.startAt);
+    await this.notify(
+      appointment.clientId,
+      NotificationType.APPOINTMENT_CANCELLED,
+      'Appointment cancelled',
+      reason ?? 'This appointment was cancelled.',
+    );
+    return appointment;
+  }
+
+  async rescheduleAppointment(
+    actor: BookingActor,
+    id: string,
+    startAt: string,
+  ): Promise<Appointment> {
+    const existing = await this.requireAppointment(id);
+    this.assertOwner(actor, existing);
+    this.assertTransition(existing.status, AppointmentStatus.RESCHEDULED);
+    this.assertNotice(
+      actor,
+      existing,
+      readSchedulingPolicy().rescheduleNoticeHours,
+      'rescheduled',
+    );
+    const start = parseISO(startAt);
+    if (Number.isNaN(start.getTime())) {
+      throw new BadRequestException('Invalid start time');
+    }
+    if (start.getTime() < Date.now()) {
+      throw new BadRequestException('Appointments cannot start in the past');
+    }
+    const prior = await this.rescheduleCount(existing.id);
+    if (prior >= readSchedulingPolicy().rescheduleLimit) {
+      throw new BadRequestException(
+        'This appointment cannot be rescheduled again',
+      );
+    }
+    const end = addMinutes(start, existing.durationMinutes);
+    try {
+      const created = await this.prismaService.$transaction(async (tx) => {
+        await this.schedule.lockTechnician(tx, existing.techId);
+        const moved = await tx.appointment.updateMany({
+          where: {
+            id: existing.id,
+            status: existing.status,
+          },
+          data: { status: AppointmentStatus.RESCHEDULED },
+        });
+        if (moved.count !== 1) {
+          throw new ConflictException('This appointment was already updated');
+        }
+        await this.schedule.assertBookable(tx, {
+          techUserId: existing.techId,
+          start,
+          end,
+          bufferMinutes: existing.bufferMinutes,
+          ignoreAppointmentId: existing.id,
+        });
+        return tx.appointment.create({
+          data: {
+            clientId: existing.clientId,
+            techId: existing.techId,
+            serviceId: existing.serviceId,
+            technicianServiceId: existing.technicianServiceId,
+            portfolioImageId: existing.portfolioImageId,
+            rescheduledFromId: existing.id,
+            serviceName: existing.serviceName,
+            price: existing.price,
+            durationMinutes: existing.durationMinutes,
+            currency: existing.currency,
+            bufferMinutes: existing.bufferMinutes,
+            startAt: start,
+            endAt: end,
+            reason: existing.reason,
+            status: AppointmentStatus.PENDING,
+          },
+        });
+      });
+      await this.jobs.cancelAppointmentJobs(existing.id, existing.startAt);
+      await this.notify(
+        created.clientId,
+        NotificationType.APPOINTMENT_RESCHEDULED,
+        'Appointment rescheduled',
+        'A new time is pending confirmation.',
+      );
+      return created;
+    } catch (error: unknown) {
+      if (isExclusionViolation(error)) {
+        throw new ConflictException('This time is already booked');
+      }
+      throw error;
+    }
+  }
+
+  async completeAppointment(
+    actor: BookingActor,
+    id: string,
+  ): Promise<Appointment> {
+    const existing = await this.requireAppointment(id);
+    this.assertOwner(actor, existing);
+    if (actor.role === 'CLIENT') {
+      throw new ForbiddenException(
+        'You do not have permission for this action',
+      );
+    }
+    this.assertTransition(existing.status, AppointmentStatus.COMPLETED);
+    const updated = await this.prismaService.appointment.updateMany({
+      where: { id, status: existing.status },
+      data: { status: AppointmentStatus.COMPLETED },
+    });
+    if (updated.count !== 1) {
+      throw new ConflictException('This appointment was already updated');
+    }
+    await this.jobs.cancelAppointmentJobs(existing.id, existing.startAt);
+    const appointment = await this.requireAppointment(id);
+    return appointment;
+  }
+
   async getAppointments(
     role: 'CLIENT' | 'NAIL_TECH' | 'ADMIN',
     userId: string,
@@ -226,23 +368,163 @@ export class AppointmentService {
       orderBy: { startAt: 'asc' },
     });
   }
-  async checkInAppointment(id: string): Promise<{ message: string }> {
-    const appt = await this.prismaService.appointment.findUnique({
-      where: { id },
-      include: { checkins: true },
-    });
 
-    if (!appt) {
-      throw new NotFoundException('Appointment not found');
+  async checkInAppointment(
+    actor: BookingActor,
+    id: string,
+  ): Promise<{ message: string; status: AppointmentStatus }> {
+    const existing = await this.requireAppointment(id);
+    this.assertOwner(actor, existing);
+    if (actor.role === 'NAIL_TECH') {
+      throw new ForbiddenException(
+        'You do not have permission for this action',
+      );
     }
-
-    await this.prismaService.checkin.create({
-      data: { appointmentId: id },
-    });
-    await this.prismaService.appointment.update({
-      where: { id },
-      data: { status: 'CHECKED_IN' },
-    });
-    return { message: 'Check-in successful!' };
+    this.assertTransition(existing.status, AppointmentStatus.CHECKED_IN);
+    const policy = readSchedulingPolicy();
+    const now = Date.now();
+    const opens =
+      existing.startAt.getTime() - policy.checkInEarlyMinutes * 60_000;
+    const closes =
+      existing.startAt.getTime() + policy.noShowAfterMinutes * 60_000;
+    if (now < opens || now > closes) {
+      throw new BadRequestException('Check-in is outside the allowed window');
+    }
+    try {
+      await this.prismaService.$transaction(async (tx) => {
+        const updated = await tx.appointment.updateMany({
+          where: { id, status: AppointmentStatus.CONFIRMED },
+          data: { status: AppointmentStatus.CHECKED_IN },
+        });
+        if (updated.count !== 1) {
+          throw new ConflictException('This appointment is already checked in');
+        }
+        await tx.checkin.create({ data: { appointmentId: id } });
+      });
+    } catch (error: unknown) {
+      if (isUniqueConflict(error)) {
+        throw new ConflictException('This appointment is already checked in');
+      }
+      throw error;
+    }
+    await this.jobs.cancelAppointmentJobs(existing.id, existing.startAt);
+    await this.notify(
+      existing.clientId,
+      NotificationType.APPOINTMENT_CHECKED_IN,
+      'Checked in',
+      'You are checked in for your appointment.',
+    );
+    return {
+      message: 'Check-in successful!',
+      status: AppointmentStatus.CHECKED_IN,
+    };
   }
+
+  private async requireAppointment(id: string): Promise<Appointment> {
+    const appointment = await this.prismaService.appointment.findUnique({
+      where: { id },
+    });
+    if (!appointment) throw new NotFoundException('Appointment not found');
+    return appointment;
+  }
+
+  private assertOwner(actor: BookingActor, appointment: Appointment): void {
+    if (actor.role === 'ADMIN') return;
+    if (actor.role === 'CLIENT' && appointment.clientId === actor.id) return;
+    if (actor.role === 'NAIL_TECH' && appointment.techId === actor.id) return;
+    throw new ForbiddenException(
+      'You do not have permission for this appointment',
+    );
+  }
+
+  private assertTransition(
+    from: AppointmentStatus,
+    to: AppointmentStatus,
+  ): void {
+    if (!TRANSITIONS[from].includes(to)) {
+      throw new BadRequestException(
+        `Cannot change an appointment from ${from} to ${to}`,
+      );
+    }
+  }
+
+  private assertNotice(
+    actor: BookingActor,
+    appointment: Appointment,
+    hours: number,
+    verb: string,
+  ): void {
+    if (
+      actor.role !== 'CLIENT' ||
+      appointment.status !== AppointmentStatus.CONFIRMED
+    ) {
+      return;
+    }
+    const latest = appointment.startAt.getTime() - hours * 3_600_000;
+    if (Date.now() > latest) {
+      throw new BadRequestException(
+        `Confirmed appointments must be ${verb} at least ${hours} hours before they start`,
+      );
+    }
+  }
+
+  private async rescheduleCount(appointmentId: string): Promise<number> {
+    let count = 0;
+    let cursor: string | null = appointmentId;
+    const seen = new Set<string>();
+    while (cursor && !seen.has(cursor)) {
+      seen.add(cursor);
+      const row: { rescheduledFromId: string | null } | null =
+        await this.prismaService.appointment.findUnique({
+          where: { id: cursor },
+          select: { rescheduledFromId: true },
+        });
+      if (!row?.rescheduledFromId) break;
+      count += 1;
+      cursor = row.rescheduledFromId;
+    }
+    return count;
+  }
+
+  private async notify(
+    userId: string,
+    type: NotificationType,
+    title: string,
+    body: string,
+  ): Promise<void> {
+    try {
+      await this.notifications.createNotification(userId, type, {
+        title,
+        body,
+      });
+    } catch (error: unknown) {
+      const message =
+        error instanceof Error ? error.message : 'Notification failed';
+      await this.prismaService.notificationOutbox.create({
+        data: {
+          dedupeKey: `notice:${type}:${userId}:${Date.now()}`,
+          queue: 'notification',
+          jobName: 'createNotification',
+          payload: { userId, type, title, body },
+          runAt: new Date(),
+          lastError: message,
+        },
+      });
+    }
+  }
+}
+
+function readable(value: unknown): string {
+  if (typeof value === 'string') return value;
+  if (value instanceof Error) return value.message;
+  return '';
+}
+
+function isUniqueConflict(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'code' in error &&
+    (error as { code: string }).code === 'P2002'
+  );
 }

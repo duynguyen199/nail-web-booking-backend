@@ -113,7 +113,20 @@ export class UpdateTechnicianProfileDto {
   @IsOptional()
   @IsObject()
   @ApiPropertyOptional({
-    example: { monday: ['09:00-17:00'] },
+    description:
+      'Weekly hours. Weekday keys accept "09:00-17:00" ranges. A canonical document may include week, holidays, vacations, and timeZone. A legacy { start, end } applies to every day. An empty day is a day off. Two ranges on one day leave a lunch gap.',
+    example: {
+      timeZone: 'America/New_York',
+      week: {
+        monday: [
+          { start: '09:00', end: '12:00' },
+          { start: '13:00', end: '17:00' },
+        ],
+        sunday: [],
+      },
+      holidays: [{ date: '2026-12-25', name: 'Christmas' }],
+      vacations: [{ startDate: '2026-12-28', endDate: '2026-12-30' }],
+    },
   })
-  workingHours?: Record<string, string[]>;
+  workingHours?: object;
 }

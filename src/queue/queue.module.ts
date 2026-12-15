@@ -6,6 +6,7 @@ import { PrismaService } from 'src/prisma/prisma.service';
 import { NotificationModule } from 'src/notification/notification.module';
 import { ReminderProcessors } from 'src/appointment/processors/reminder/reminder.processors';
 import { SmsModule } from 'src/sms/sms.module';
+import { JobDispatch } from './job-dispatch';
 
 @Module({
   imports: [
@@ -19,7 +20,12 @@ import { SmsModule } from 'src/sms/sms.module';
     NotificationModule,
     SmsModule,
   ],
-  exports: [BullModule],
-  providers: [AutoCancelProcessor, ReminderProcessors, PrismaService], // 👈 so other modules can @InjectQueue('autoCancel')
+  providers: [
+    AutoCancelProcessor,
+    ReminderProcessors,
+    PrismaService,
+    JobDispatch,
+  ],
+  exports: [BullModule, JobDispatch],
 })
 export class QueueModule {}

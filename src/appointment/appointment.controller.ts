@@ -20,12 +20,16 @@ import { Roles } from 'src/auth/roles.decorator';
 import {
   ApiBearerAuth,
   ApiBody,
+  ApiConflictResponse,
+  ApiCreatedResponse,
   ApiOkResponse,
   ApiOperation,
   ApiParam,
   ApiQuery,
 } from '@nestjs/swagger';
+import { CancelAppointmentDto } from './dto/cancel-appointment.dto';
 import { DenyAppointmentDto } from './dto/deny-appointment-dto';
+import { RescheduleAppointmentDto } from './dto/reschedule-appointment.dto';
 
 @Controller('appointment')
 export class AppointmentController {
@@ -35,6 +39,16 @@ export class AppointmentController {
   @UseGuards(RolesGuard)
   @Roles('CLIENT', 'ADMIN')
   @ApiBearerAuth('access-token')
+  @ApiOperation({
+    summary:
+      'Book a technician. techId is the technician user id or profile id and is stored as the user id. Price, duration, currency, service name, and design are snapshotted.',
+  })
+  @ApiCreatedResponse({
+    description: 'Pending appointment with price and duration snapshots',
+  })
+  @ApiConflictResponse({
+    description: 'The technician is already booked for that time',
+  })
   @ApiBody({
     type: CreateAppointmentDto,
     examples: {
@@ -51,10 +65,15 @@ export class AppointmentController {
     },
   })
   async makeAppointment(
+    @Req() req: AuthenticatedRequest,
     @Body() createAppointmentDto: CreateAppointmentDto,
   ): Promise<Appointment> {
-    const appointment =
-      await this.appointmentService.makeAppoinment(createAppointmentDto);
+    const user = req.user;
+    if (!user) throw new UnauthorizedException();
+    const appointment = await this.appointmentService.makeAppointment(
+      { id: user.id, role: user.role },
+      createAppointmentDto,
+    );
     if (!appointment)
       throw new BadRequestException('Bad Request for appointment');
     return appointment;
@@ -95,8 +114,16 @@ export class AppointmentController {
     description: 'Appointment ID to confirm',
     example: '83e21ad3-2a71-42aa-a7f9-9d2e8db4a55b',
   })
-  async confirmAppointment(@Param('id') id: string) {
-    return this.appointmentService.confirmAppointment(id);
+  async confirmAppointment(
+    @Req() req: AuthenticatedRequest,
+    @Param('id') id: string,
+  ) {
+    const user = req.user;
+    if (!user) throw new UnauthorizedException();
+    return this.appointmentService.confirmAppointment(
+      { id: user.id, role: user.role },
+      id,
+    );
   }
 
   @Patch(':id/deny')
@@ -131,10 +158,17 @@ export class AppointmentController {
     },
   })
   async denyAppointment(
+    @Req() req: AuthenticatedRequest,
     @Param('id') id: string,
     @Body() body: DenyAppointmentDto,
   ) {
-    return this.appointmentService.denyAppointment(id, body.reason);
+    const user = req.user;
+    if (!user) throw new UnauthorizedException();
+    return this.appointmentService.denyAppointment(
+      { id: user.id, role: user.role },
+      id,
+      body.reason,
+    );
   }
 
   @Get()
@@ -176,7 +210,73 @@ export class AppointmentController {
   @ApiOperation({
     summary: 'Client checks in for appointment (within 30min grace window)',
   })
-  async checkIn(@Param('id') id: string) {
-    return this.appointmentService.checkInAppointment(id);
+  async checkIn(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
+    const user = req.user;
+    if (!user) throw new UnauthorizedException();
+    return this.appointmentService.checkInAppointment(
+      { id: user.id, role: user.role },
+      id,
+    );
+  }
+
+  @Post(':id/cancel')
+  @UseGuards(RolesGuard)
+  @Roles('CLIENT', 'NAIL_TECH', 'ADMIN')
+  @ApiBearerAuth('access-token')
+  @ApiOperation({
+    summary:
+      'Cancel a pending or confirmed appointment. A client must cancel a confirmed appointment before the notice window.',
+  })
+  async cancel(
+    @Req() req: AuthenticatedRequest,
+    @Param('id') id: string,
+    @Body() body: CancelAppointmentDto,
+  ) {
+    const user = req.user;
+    if (!user) throw new UnauthorizedException();
+    return this.appointmentService.cancelAppointment(
+      { id: user.id, role: user.role },
+      id,
+      body.reason,
+    );
+  }
+
+  @Post(':id/reschedule')
+  @UseGuards(RolesGuard)
+  @Roles('CLIENT', 'NAIL_TECH', 'ADMIN')
+  @ApiBearerAuth('access-token')
+  @ApiOperation({
+    summary:
+      'Move an appointment. The previous row becomes RESCHEDULED and a new pending appointment keeps the original price and duration.',
+  })
+  @ApiConflictResponse({ description: 'The new time is already booked' })
+  async reschedule(
+    @Req() req: AuthenticatedRequest,
+    @Param('id') id: string,
+    @Body() body: RescheduleAppointmentDto,
+  ) {
+    const user = req.user;
+    if (!user) throw new UnauthorizedException();
+    return this.appointmentService.rescheduleAppointment(
+      { id: user.id, role: user.role },
+      id,
+      body.startAt,
+    );
+  }
+
+  @Patch(':id/complete')
+  @UseGuards(RolesGuard)
+  @Roles('NAIL_TECH', 'ADMIN')
+  @ApiBearerAuth('access-token')
+  @ApiOperation({
+    summary: 'Complete a confirmed or checked-in appointment',
+  })
+  async complete(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
+    const user = req.user;
+    if (!user) throw new UnauthorizedException();
+    return this.appointmentService.completeAppointment(
+      { id: user.id, role: user.role },
+      id,
+    );
   }
 }

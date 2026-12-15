@@ -2,6 +2,7 @@ import { Processor, WorkerHost } from '@nestjs/bullmq';
 import { Injectable } from '@nestjs/common';
 import { Job } from 'bullmq';
 import { PrismaService } from 'src/prisma/prisma.service';
+import { claimNoShow } from 'src/scheduling/no-show';
 
 @Injectable()
 @Processor('autoCancelQueue')
@@ -10,22 +11,13 @@ export class AutoCancelProcessor extends WorkerHost {
     super();
   }
 
-  async process(job: Job<{ appointmentId: string }>) {
-    const { appointmentId } = job.data;
-    const appt = await this.prismaService.appointment.findUnique({
+  async process(job: Job<{ appointmentId: string; startAt?: string }>) {
+    const { appointmentId, startAt } = job.data;
+    const existing = await this.prismaService.appointment.findUnique({
       where: { id: appointmentId },
+      include: { checkins: true },
     });
-    if (!appt || appt.status !== 'CONFIRMED') return;
-    const now = new Date();
-    const lateThreshold =
-      new Date(appt.startAt).getTime() +
-      parseInt(process.env.LATE_THRESHOLD_MIN || '30', 10) * 60_000;
-
-    if (now.getTime() > lateThreshold) {
-      await this.prismaService.appointment.update({
-        where: { id: appointmentId },
-        data: { status: 'CANCELLED' },
-      });
-    }
+    if (!existing || existing.checkins.length > 0) return;
+    await claimNoShow(this.prismaService, appointmentId, startAt);
   }
 }

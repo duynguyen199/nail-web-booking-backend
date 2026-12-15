@@ -78,9 +78,10 @@ model TechnicianService {
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
-  tech    User             @relation(fields: [techId], references: [id], onDelete: Cascade)
-  service Service          @relation(fields: [serviceId], references: [id], onDelete: Restrict)
-  designs PortfolioImage[]
+  tech         User             @relation(fields: [techId], references: [id], onDelete: Cascade)
+  service      Service          @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+  designs      PortfolioImage[]
+  appointments Appointment[]
 
   @@unique([techId, serviceId])
   @@unique([id, techId])
@@ -123,25 +124,41 @@ model Availability {
 }
 
 model Appointment {
-  id        String @id @default(uuid())
-  clientId  String
-  techId    String
-  serviceId String
+  id                  String            @id @default(uuid())
+  clientId            String
+  techId              String
+  serviceId           String
+  technicianServiceId String?
+  portfolioImageId    String?
+  rescheduledFromId   String?           @unique
 
-  startAt   DateTime
-  endAt     DateTime
-  status    AppointmentStatus @default(PENDING)
-  reason    String?
-  createdAt DateTime          @default(now())
+  serviceName     String            @default("Service")
+  price           Float             @default(0)
+  durationMinutes Int               @default(0)
+  currency        String            @default("USD")
+  bufferMinutes   Int               @default(0)
+  startAt         DateTime
+  endAt           DateTime
+  status          AppointmentStatus @default(PENDING)
+  reason          String?
+  reminderSentAt  DateTime?
+  createdAt       DateTime          @default(now())
 
-  client          User          @relation("ClientAppointments", fields: [clientId], references: [id])
-  tech            User          @relation("TechAppointments", fields: [techId], references: [id])
-  service         Service       @relation(fields: [serviceId], references: [id])
-  checkins        Checkin[]
-  referenceImages StoredImage[]
+  client            User               @relation("ClientAppointments", fields: [clientId], references: [id])
+  tech              User               @relation("TechAppointments", fields: [techId], references: [id])
+  service           Service            @relation(fields: [serviceId], references: [id])
+  technicianService TechnicianService? @relation(fields: [technicianServiceId], references: [id], onDelete: SetNull)
+  portfolioImage    PortfolioImage?    @relation(fields: [portfolioImageId], references: [id], onDelete: SetNull)
+  rescheduledFrom   Appointment?       @relation("AppointmentReschedule", fields: [rescheduledFromId], references: [id], onDelete: SetNull)
+  rescheduledTo     Appointment?       @relation("AppointmentReschedule")
+  checkins          Checkin[]
+  referenceImages   StoredImage[]
+
   @@index([clientId])
   @@index([techId])
   @@index([serviceId])
+  @@index([technicianServiceId])
+  @@index([portfolioImageId])
 }
 
 model PortfolioImage {
@@ -158,6 +175,7 @@ model PortfolioImage {
   favoriteDesigns   ClientFavoriteDesign[]
   photos            StoredImage[]
   reports           DesignReport[]
+  appointments      Appointment[]
 
   @@index([techId])
   @@index([technicianServiceId])
@@ -218,6 +236,8 @@ enum NotificationType {
   GENERAL
   APPOINTMENT_CHECKED_IN // ✅ NEW
   APPOINTMENT_CANCELLED // ✅ NEW
+  APPOINTMENT_NO_SHOW
+  APPOINTMENT_RESCHEDULED
 }
 
 enum AppointmentStatus {
@@ -228,6 +248,7 @@ enum AppointmentStatus {
   COMPLETED
   NO_SHOW
   CHECKED_IN
+  RESCHEDULED
 }
 
 enum AvailabilityStatus {
@@ -352,6 +373,21 @@ model StoredImage {
   @@index([ownerId, purpose])
   @@index([portfolioImageId])
   @@index([appointmentId])
+}
+
+model NotificationOutbox {
+  id          String    @id @default(uuid())
+  dedupeKey   String    @unique
+  queue       String
+  jobName     String
+  payload     Json
+  runAt       DateTime
+  attempts    Int       @default(0)
+  lastError   String?
+  deliveredAt DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@index([deliveredAt, runAt])
 }
 
 model OneTimeToken {

@@ -15,7 +15,7 @@ describe('profile migration', () => {
 
   it('keeps existing technician bios, users, and portfolio images', () => {
     const databaseUrl = recreateDisposableDatabase(PRESERVE);
-    const root = '/workspace/prisma/migrations';
+    const root = join(process.cwd(), 'prisma/migrations');
     const earlier = readdirSync(root)
       .filter(
         (name) =>

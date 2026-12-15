@@ -11,6 +11,7 @@ import {
   Query,
   Req,
   SetMetadata,
+  UnauthorizedException,
   UseGuards,
 } from '@nestjs/common';
 import { ServicesService } from './services.service';
@@ -27,6 +28,7 @@ import {
 import { Service } from '../types/prisma';
 import { UpdateServiceDto } from './dto/update-service.dto';
 import { RolesGuard } from 'src/auth/roles.guard';
+import { AuthenticatedRequest } from 'src/auth/authenticated-request';
 @ApiTags('services')
 @Controller('services')
 export class ServicesController {
@@ -37,8 +39,12 @@ export class ServicesController {
   @ApiOkResponse({ description: 'Service created successfully.' })
   @ApiBody({ type: CreateServiceDto })
   @ApiBearerAuth('access-token')
-  async create(@Body() createServiceDto: CreateServiceDto): Promise<Service> {
-    return this.servicesService.createService(createServiceDto);
+  async create(
+    @Req() req: AuthenticatedRequest,
+    @Body() createServiceDto: CreateServiceDto,
+  ): Promise<Service> {
+    if (!req.user) throw new UnauthorizedException();
+    return this.servicesService.createService(createServiceDto, req.user.id);
   }
 
   @Post('technician')
@@ -126,21 +132,29 @@ export class ServicesController {
   }
 
   @Delete('/:id')
+  @UseGuards(RolesGuard)
   @Roles('ADMIN')
   @ApiOkResponse({ description: 'Service removed successfully.' })
   @ApiBearerAuth('access-token')
-  async removeService(id: string): Promise<void> {
-    return this.servicesService.removeService(id);
+  async removeService(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<void> {
+    if (!req.user) throw new UnauthorizedException();
+    return this.servicesService.removeService(id, req.user.id);
   }
   @Patch(':id')
+  @UseGuards(RolesGuard)
   @Roles('ADMIN')
   @ApiOkResponse({ description: 'Service updated successfully.' })
   @ApiBody({ type: UpdateServiceDto })
   @ApiBearerAuth('access-token')
   async updateService(
+    @Req() req: AuthenticatedRequest,
     @Param('id', ParseUUIDPipe) id: string,
     @Body() serviceData: UpdateServiceDto,
   ): Promise<Service> {
-    return this.servicesService.updateService(id, serviceData);
+    if (!req.user) throw new UnauthorizedException();
+    return this.servicesService.updateService(id, serviceData, req.user.id);
   }
 }

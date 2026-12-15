@@ -31,7 +31,7 @@ describe('Profile integration', () => {
     process.env.ADMIN_PROVISION_KEY = 'profile-provision-key';
     process.env.APP_PUBLIC_URL = 'http://localhost:5173';
     execFileSync('pnpm', ['exec', 'prisma', 'migrate', 'deploy'], {
-      cwd: '/workspace',
+      cwd: process.cwd(),
       env: { ...process.env, DATABASE_URL: databaseUrl },
       stdio: 'inherit',
     });

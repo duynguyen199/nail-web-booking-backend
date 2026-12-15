@@ -127,6 +127,12 @@ describe('integrated migrations', () => {
     expect(
       psql(
         databaseUrl,
+        `SELECT "serviceName" || '|' || price::text || '|' || "durationMinutes"::text || '|' || currency FROM "Appointment" WHERE id = 'appt-old'`,
+      ),
+    ).toBe('Classic manicure|40|45|USD');
+    expect(
+      psql(
+        databaseUrl,
         `SELECT "accountStatus"::text || '|' || "technicianStatus"::text || '|' || ("emailVerifiedAt" IS NOT NULL)::text FROM "User" WHERE id = 'user-old'`,
       ),
     ).toBe('ACTIVE|APPROVED|true');
