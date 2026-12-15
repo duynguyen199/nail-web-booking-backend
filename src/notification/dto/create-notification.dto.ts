@@ -1,5 +1,13 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { NotificationType } from '@prisma/client';
+export enum NotificationType {
+  PORTFOLIO_UPLOAD = 'PORTFOLIO_UPLOAD',
+  APPOINTMENT_CREATED = 'APPOINTMENT_CREATED',
+  APPOINTMENT_CONFIRMED = 'APPOINTMENT_CONFIRMED',
+  APPOINTMENT_DENIED = 'APPOINTMENT_DENIED',
+  GENERAL = 'GENERAL',
+  APPOINTMENT_CHECKED_IN = 'APPOINTMENT_CHECKED_IN',
+  APPOINTMENT_CANCELLED = 'APPOINTMENT_CANCELLED',
+}
 import { IsEnum, IsOptional, IsString } from 'class-validator';
 
 export class CreateNotificationDto {
