@@ -32,6 +32,7 @@ model User {
 
   portfolioImages PortfolioImage[]
   notifications   Notification[]
+  storedImages    StoredImage[]
 }
 model Service {
   id              String   @id @default(uuid())
@@ -97,6 +98,7 @@ model Appointment {
   tech    User    @relation("TechAppointments", fields: [techId], references: [id])
   service Service @relation(fields: [serviceId], references: [id])
   checkins     Checkin[]
+  referenceImages StoredImage[]
   @@index([clientId])
   @@index([techId])
   @@index([serviceId])
@@ -111,6 +113,7 @@ model PortfolioImage{
 
   tech User @relation(fields : [techId], references: [id], onDelete:Cascade)
   favoriteDesigns ClientFavoriteDesign[]
+  photos StoredImage[]
   @@index([techId])
 }
 
@@ -220,6 +223,44 @@ model RefreshSession {
 
   @@index([userId])
   @@index([familyId])
+}
+
+enum ImagePurpose {
+  AVATAR
+  COVER
+  PORTFOLIO
+  INSPIRATION
+  APPOINTMENT_REFERENCE
+}
+
+enum ImageVisibility {
+  PUBLIC
+  PRIVATE
+}
+
+model StoredImage {
+  id               String          @id @default(uuid())
+  ownerId          String
+  purpose          ImagePurpose
+  visibility       ImageVisibility
+  bucket           String
+  objectKey        String          @unique
+  thumbnailKey     String
+  contentType      String
+  byteSize         Int
+  width            Int
+  height           Int
+  portfolioImageId String?
+  appointmentId    String?
+  createdAt        DateTime        @default(now())
+
+  owner          User            @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  portfolioImage PortfolioImage? @relation(fields: [portfolioImageId], references: [id], onDelete: Cascade)
+  appointment    Appointment?    @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
+
+  @@index([ownerId, purpose])
+  @@index([portfolioImageId])
+  @@index([appointmentId])
 }
 
 model OneTimeToken {
