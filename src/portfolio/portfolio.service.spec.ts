@@ -2,9 +2,9 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { ForbiddenException } from '@nestjs/common';
 import { validate } from 'class-validator';
 import { plainToInstance } from 'class-transformer';
+import { ImageService } from 'src/images/image.service';
 import { PortfolioService } from './portfolio.service';
 import { PrismaService } from 'src/prisma/prisma.service';
-import { S3_CLIENT } from 'src/s3/s3.module';
 import { LinkPortfolioServiceDto } from './dto/link-portfolio-service.dto';
 
 describe('PortfolioService public designs', () => {
@@ -26,7 +26,10 @@ describe('PortfolioService public designs', () => {
       providers: [
         PortfolioService,
         { provide: PrismaService, useValue: prisma },
-        { provide: S3_CLIENT, useValue: { send: jest.fn() } },
+        {
+          provide: ImageService,
+          useValue: { listPortfolio: jest.fn().mockResolvedValue([]) },
+        },
       ],
     }).compile();
     service = module.get(PortfolioService);

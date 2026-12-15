@@ -1,16 +1,12 @@
-import { PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import {
   BadRequestException,
   ForbiddenException,
-  Inject,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { randomUUID } from 'crypto';
-import { NotificationType } from '../types/prisma';
-import { extname } from 'path';
 import { PrismaService } from 'src/prisma/prisma.service';
-import { S3_CLIENT } from 'src/s3/s3.module';
+import { ImageService } from 'src/images/image.service';
+import type { StoredImageView } from 'src/images/image.types';
 import { PublicPortfolioDesign, toPublicDesign } from './public-design';
 
 const designInclude = {
@@ -19,62 +15,56 @@ const designInclude = {
 
 type Actor = { id: string; role: string };
 
+export type PublicPortfolioDesignWithPhotos = PublicPortfolioDesign & {
+  photos: StoredImageView[];
+};
+
 @Injectable()
 export class PortfolioService {
-  private bucket = process.env.S3_BUCKET;
   constructor(
-    @Inject(S3_CLIENT) private readonly s3: S3Client,
-    private prisma: PrismaService,
+    private readonly prisma: PrismaService,
+    private readonly images: ImageService,
   ) {}
 
-  async uploadPortfolio(file: Express.Multer.File, techId: string) {
-    if (!file) throw new NotFoundException('File is not found');
-    const tech = await this.prisma.user.findUnique({ where: { id: techId } });
-    if (!tech) throw new NotFoundException('Tech Id not found');
-    const key = `portfolio/${techId}/${randomUUID()}${extname(file.originalname)}`;
-
-    //upload to S3/MinIo
-    await this.s3.send(
-      new PutObjectCommand({
-        Bucket: this.bucket,
-        Key: key,
-        Body: file.buffer,
-        ContentType: file.mimetype,
-      }),
+  async uploadPortfolio(
+    file: { buffer?: Buffer } | undefined,
+    techId: string,
+    actorId: string,
+  ): Promise<PublicPortfolioDesignWithPhotos> {
+    const created = await this.images.uploadPortfolioDesign(
+      actorId,
+      techId,
+      file?.buffer ?? Buffer.alloc(0),
     );
-    const url = `${process.env.S3_ENDPOINT}/${this.bucket}/${key}`;
-
-    // Save record to DB
-    const image = await this.prisma.portfolioImage.create({
-      data: { techId, key, url },
-      include: designInclude,
-    });
-    // Create a notification
-    await this.prisma.notification.create({
-      data: {
-        userId: techId,
-        type: NotificationType.PORTFOLIO_UPLOAD,
-        title: 'New Portfolio Uploaded',
-        body: `You uploaded ${file.originalname}`,
-      },
-    });
-    return toPublicDesign(image);
+    return {
+      ...toPublicDesign({ ...created, technicianService: null }),
+      photos: created.photos,
+    };
   }
 
-  async getPortfolioByTechId(techId: string): Promise<PublicPortfolioDesign[]> {
-    const images = await this.prisma.portfolioImage.findMany({
-      where: { techId },
-      orderBy: { createdAt: 'desc' },
-      include: designInclude,
-    });
-    return images.map((image) => toPublicDesign(image));
+  async getPortfolioByTechId(
+    techId: string,
+  ): Promise<PublicPortfolioDesignWithPhotos[]> {
+    const [images, listed] = await Promise.all([
+      this.prisma.portfolioImage.findMany({
+        where: { techId },
+        orderBy: { createdAt: 'desc' },
+        include: designInclude,
+      }),
+      this.images.listPortfolio(techId),
+    ]);
+    const photos = new Map(listed.map((design) => [design.id, design.photos]));
+    return images.map((image) => ({
+      ...toPublicDesign(image),
+      photos: photos.get(image.id) ?? [],
+    }));
   }
 
   async linkDesign(
     actor: Actor,
     designId: string,
     technicianServiceId: string | null,
-  ): Promise<PublicPortfolioDesign> {
+  ): Promise<PublicPortfolioDesignWithPhotos> {
     const image = await this.prisma.portfolioImage.findUnique({
       where: { id: designId },
     });
@@ -91,8 +81,9 @@ export class PortfolioService {
         where: { id: technicianServiceId },
         include: { service: true },
       });
-      if (!offering)
+      if (!offering) {
         throw new NotFoundException('Technician service not found');
+      }
       if (offering.techId !== image.techId) {
         throw new ForbiddenException(
           'This service belongs to a different technician',
@@ -109,7 +100,10 @@ export class PortfolioService {
         data: { technicianServiceId },
         include: designInclude,
       });
-      return toPublicDesign(updated);
+      const listed = await this.images.listPortfolio(image.techId);
+      const photos =
+        listed.find((design) => design.id === designId)?.photos ?? [];
+      return { ...toPublicDesign(updated), photos };
     } catch (error) {
       if (isTechnicianOwnershipError(error)) {
         throw new ForbiddenException(
