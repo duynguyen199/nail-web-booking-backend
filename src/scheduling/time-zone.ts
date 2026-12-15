@@ -62,6 +62,23 @@ function offsetMilliseconds(instantMs: number, timeZone: string): number {
   return Date.UTC(year, month - 1, day, hour, minute, 0, 0) - instantMs;
 }
 
+export class LocalTimeError extends Error {
+  constructor(
+    message: string,
+    readonly kind: 'invalid' | 'nonexistent',
+  ) {
+    super(message);
+  }
+}
+
+export function parseInstant(value: string): Date {
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) {
+    throw new LocalTimeError(`Invalid time ${value}`, 'invalid');
+  }
+  return parsed;
+}
+
 export function zonedTimeToUtc(
   localDate: string,
   localTime: string,
@@ -72,18 +89,41 @@ export function zonedTimeToUtc(
     !/^\d{4}-\d{2}-\d{2}$/.test(localDate) ||
     !/^\d{2}:\d{2}$/.test(localTime)
   ) {
-    throw new Error(`Invalid local date or time ${localDate} ${localTime}`);
+    throw new LocalTimeError(
+      `Invalid local date or time ${localDate} ${localTime}`,
+      'invalid',
+    );
   }
   const [year, month, day] = localDate.split('-').map(Number);
   const [hour, minute] = localTime.split(':').map(Number);
   const wallAsUtc = Date.UTC(year, month - 1, day, hour, minute, 0, 0);
-  const first = wallAsUtc - offsetMilliseconds(wallAsUtc, timeZone);
-  const utc = wallAsUtc - offsetMilliseconds(first, timeZone);
-  const seen = zonedParts(new Date(utc), timeZone);
-  if (seen.date !== localDate || seen.time !== localTime) {
-    throw new Error(`${localDate} ${localTime} does not exist in ${timeZone}`);
+  const matches = new Set<number>();
+  const consider = (instant: number) => {
+    if (!Number.isFinite(instant)) return;
+    const seen = zonedParts(new Date(instant), timeZone);
+    if (seen.date === localDate && seen.time === localTime) {
+      matches.add(instant);
+    }
+  };
+  for (let hourOffset = -14; hourOffset <= 14; hourOffset += 1) {
+    const guess = wallAsUtc + hourOffset * 3_600_000;
+    consider(wallAsUtc - offsetMilliseconds(guess, timeZone));
   }
-  return new Date(utc);
+  for (const instant of [...matches]) {
+    for (const minutes of [30, 60, 90, 120]) {
+      const delta = minutes * 60_000;
+      consider(instant - delta);
+      consider(instant + delta);
+    }
+  }
+  if (matches.size === 0) {
+    throw new LocalTimeError(
+      `${localDate} ${localTime} does not exist in ${timeZone}`,
+      'nonexistent',
+    );
+  }
+  // A fall-back repeats a local time. Keep the earlier occurrence.
+  return new Date(Math.min(...matches));
 }
 
 export function addCalendarDays(localDate: string, days: number): string {

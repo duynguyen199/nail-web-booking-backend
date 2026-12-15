@@ -329,19 +329,22 @@ model DesignReport {
 }
 
 model AdminAuditLog {
-  id             String   @id @default(uuid())
-  actorId        String
-  actorUsername  String   @default("")
-  actorName      String   @default("")
-  action         String
-  targetType     String
-  targetId       String?
-  targetUserId   String?
-  targetUsername String?
-  targetName     String?
-  metadata       Json?
-  createdAt      DateTime @default(now())
-  actor          User     @relation(fields: [actorId], references: [id], onDelete: Cascade)
+  id              String   @id @default(uuid())
+  /// Live user link. Null after that account is deleted.
+  actorId         String?
+  /// Actor id captured when the action was recorded. Never cleared.
+  recordedActorId String   @default("")
+  actorUsername   String   @default("")
+  actorName       String   @default("")
+  action          String
+  targetType      String
+  targetId        String?
+  targetUserId    String?
+  targetUsername  String?
+  targetName      String?
+  metadata        Json?
+  createdAt       DateTime @default(now())
+  actor           User?    @relation(fields: [actorId], references: [id], onDelete: SetNull)
 
   @@index([actorId])
   @@index([createdAt])

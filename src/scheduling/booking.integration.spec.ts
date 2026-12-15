@@ -627,6 +627,71 @@ describe('booking reliability', () => {
       expect(rejectionText(failure.reason)).toContain('Appointment_no_overlap');
     }
   });
+
+  it('books an overnight shift with the same instants the slot list offers', async () => {
+    const prisma = app.get(PrismaService);
+    await prisma.nailTechProfile.update({
+      where: { userId: NY_TECH_ID },
+      data: {
+        workingHours: { monday: ['22:00-02:00'] },
+        bufferMinutes: 0,
+      },
+    });
+    const monday = await request(server()).get('/slots').query({
+      techId: NY_TECH_ID,
+      serviceId: SERVICE_ID,
+      date: '2027-02-01',
+    });
+    expect(monday.status).toBe(200);
+    expect(startsOf(monday)).toContain('2027-02-02T03:00:00.000Z');
+    const tuesday = await request(server()).get('/slots').query({
+      techId: NY_TECH_ID,
+      serviceId: SERVICE_ID,
+      date: '2027-02-02',
+    });
+    expect(tuesday.status).toBe(200);
+    expect(startsOf(tuesday)).toContain('2027-02-02T05:00:00.000Z');
+    expect(startsOf(tuesday)).not.toContain('2027-02-02T03:00:00.000Z');
+
+    const booked = await request(server())
+      .post('/appointment')
+      .set('Authorization', `Bearer ${clientToken}`)
+      .send({
+        clientId: CLIENT_ID,
+        techId: NY_TECH_ID,
+        serviceId: SERVICE_ID,
+        startAt: '2027-02-02T03:00:00.000Z',
+      });
+    expect(booked.status).toBe(201);
+    const earlyMorning = await request(server())
+      .post('/appointment')
+      .set('Authorization', `Bearer ${clientToken}`)
+      .send({
+        clientId: CLIENT_ID,
+        techId: NY_TECH_ID,
+        serviceId: SERVICE_ID,
+        startAt: '2027-02-02T05:00:00.000Z',
+      });
+    expect(earlyMorning.status).toBe(201);
+    const outside = await request(server())
+      .post('/appointment')
+      .set('Authorization', `Bearer ${clientToken}`)
+      .send({
+        clientId: CLIENT_ID,
+        techId: NY_TECH_ID,
+        serviceId: SERVICE_ID,
+        startAt: '2027-02-02T08:00:00.000Z',
+      });
+    expect(outside.status).toBe(400);
+
+    await prisma.nailTechProfile.update({
+      where: { userId: NY_TECH_ID },
+      data: {
+        workingHours: { monday: ['09:00-17:00'] },
+        bufferMinutes: 15,
+      },
+    });
+  });
 });
 
 function job(appointmentId: string, startAt: string) {

@@ -7,6 +7,7 @@ import { PrismaService } from 'src/prisma/prisma.service';
 import { Availability, AvailabilityStatus } from '../types/prisma';
 import { CreateAvailabilityDto } from './dto/create-availability.dto';
 import { resolveTechnicianUserId } from 'src/scheduling/technician-id';
+import { parseInstant } from 'src/scheduling/time-zone';
 
 @Injectable()
 export class AvailabilityService {
@@ -35,8 +36,8 @@ export class AvailabilityService {
     return this.prismaService.availability.create({
       data: {
         techId: techUserId,
-        startAt: new Date(createAvailabilityDto.startAt),
-        endAt: new Date(createAvailabilityDto.endAt),
+        startAt: parseInstant(createAvailabilityDto.startAt),
+        endAt: parseInstant(createAvailabilityDto.endAt),
         status: createAvailabilityDto.status,
       },
     });
@@ -50,8 +51,8 @@ export class AvailabilityService {
     return this.prismaService.availability.findFirst({
       where: {
         techId: techUserId,
-        startAt: { lt: new Date(dto.endAt) },
-        endAt: { gt: new Date(dto.startAt) },
+        startAt: { lt: parseInstant(dto.endAt) },
+        endAt: { gt: parseInstant(dto.startAt) },
       },
     });
   }

@@ -1,8 +1,11 @@
 import { BadRequestException } from '@nestjs/common';
 import {
+  addCalendarDays,
   assertTimeZone,
   isWeekday,
+  LocalTimeError,
   type Weekday,
+  weekdayForDate,
   zonedTimeToUtc,
 } from './time-zone';
 
@@ -91,10 +94,74 @@ export function periodsToIntervals(
   periods: TimePeriod[],
   timeZone: string,
 ): { start: Date; end: Date }[] {
-  return periods.map((period) => ({
-    start: zonedTimeToUtc(localDate, period.start, timeZone),
-    end: zonedTimeToUtc(localDate, period.end, timeZone),
-  }));
+  return periods.map((period) =>
+    periodInterval(localDate, period, timeZone, false),
+  );
+}
+
+export function windowsForLocalDate(
+  schedule: WorkingSchedule,
+  localDate: string,
+  timeZone: string,
+): { start: Date; end: Date }[] {
+  if (closureOn(schedule, localDate)) return [];
+  const previous = addCalendarDays(localDate, -1);
+  const next = addCalendarDays(localDate, 1);
+  const intervals: { start: Date; end: Date }[] = [];
+  if (!closureOn(schedule, previous)) {
+    const previousDay = weekdayForDate(previous, timeZone);
+    for (const period of schedule.week[previousDay]) {
+      if (!crossesMidnight(period)) continue;
+      intervals.push(periodInterval(previous, period, timeZone, false));
+    }
+  }
+  const weekday = weekdayForDate(localDate, timeZone);
+  const nextClosed = closureOn(schedule, next) !== null;
+  for (const period of schedule.week[weekday]) {
+    intervals.push(periodInterval(localDate, period, timeZone, nextClosed));
+  }
+  return intervals;
+}
+
+function periodInterval(
+  localDate: string,
+  period: TimePeriod,
+  timeZone: string,
+  stopAtNextMidnight: boolean,
+): { start: Date; end: Date } {
+  const start = localInstant(localDate, period.start, timeZone);
+  if (!crossesMidnight(period)) {
+    return {
+      start,
+      end: localInstant(localDate, period.end, timeZone),
+    };
+  }
+  const next = addCalendarDays(localDate, 1);
+  return {
+    start,
+    end: stopAtNextMidnight
+      ? localInstant(next, '00:00', timeZone)
+      : localInstant(next, period.end, timeZone),
+  };
+}
+
+function localInstant(
+  localDate: string,
+  localTime: string,
+  timeZone: string,
+): Date {
+  try {
+    return zonedTimeToUtc(localDate, localTime, timeZone);
+  } catch (error) {
+    if (error instanceof LocalTimeError) {
+      throw new BadRequestException(error.message);
+    }
+    throw error;
+  }
+}
+
+function crossesMidnight(period: TimePeriod): boolean {
+  return period.end < period.start;
 }
 
 function readTimeZone(value: unknown, fallback: string | null): string | null {
@@ -149,15 +216,26 @@ function readPeriods(value: unknown, label: string): TimePeriod[] {
     );
   }
   const periods = value.map((item) => readPeriod(item, label));
-  const ordered = [...periods].sort((left, right) =>
-    left.start.localeCompare(right.start),
+  const ordered = [...periods].sort(
+    (left, right) => span(left).start - span(right).start,
   );
   for (let index = 1; index < ordered.length; index += 1) {
-    if (ordered[index].start < ordered[index - 1].end) {
+    if (span(ordered[index]).start < span(ordered[index - 1]).end) {
       throw new BadRequestException(`${label} working periods overlap`);
     }
   }
   return ordered;
+}
+
+function span(period: TimePeriod): { start: number; end: number } {
+  const start = minutes(period.start);
+  const end = minutes(period.end);
+  return { start, end: end <= start ? end + 24 * 60 : end };
+}
+
+function minutes(value: string): number {
+  const [hour, minute] = value.split(':').map(Number);
+  return hour * 60 + minute;
 }
 
 function readPeriod(value: unknown, label: string): TimePeriod {
@@ -183,9 +261,9 @@ function readPeriod(value: unknown, label: string): TimePeriod {
 }
 
 function onePeriod(start: string, end: string, label: string): TimePeriod {
-  if (!TIME_PATTERN.test(start) || !TIME_PATTERN.test(end) || start >= end) {
+  if (!TIME_PATTERN.test(start) || !TIME_PATTERN.test(end) || start === end) {
     throw new BadRequestException(
-      `${label} periods must be HH:mm ranges that start before they end`,
+      `${label} periods must be HH:mm ranges and cannot have zero length`,
     );
   }
   return { start, end };

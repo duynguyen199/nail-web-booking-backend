@@ -14,6 +14,7 @@ import { CreateAvailabilityDto } from './dto/create-availability.dto';
 import { RolesGuard } from 'src/auth/roles.guard';
 import { Roles } from 'src/auth/roles.decorator';
 import { ApiBearerAuth, ApiBody, ApiOkResponse } from '@nestjs/swagger';
+import { parseInstant } from 'src/scheduling/time-zone';
 import { Availability, AvailabilityStatus } from '../types/prisma';
 
 @Controller('availability')
@@ -29,11 +30,10 @@ export class AvailabilityController {
   async createAvailability(
     @Body() createAvailabilityDto: CreateAvailabilityDto,
   ): Promise<Availability> {
-    if (
-      new Date(createAvailabilityDto.startAt) >=
-      new Date(createAvailabilityDto.endAt)
-    ) {
-      throw new BadRequestException(400, 'Start must be before end');
+    const start = parseInstant(createAvailabilityDto.startAt);
+    const end = parseInstant(createAvailabilityDto.endAt);
+    if (start >= end) {
+      throw new BadRequestException('Start must be before end');
     }
 
     const checkOverlap = await this.availabilityService.checkOverlap(

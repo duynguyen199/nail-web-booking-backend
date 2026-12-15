@@ -76,6 +76,12 @@ describe('integrated migrations', () => {
     expect(
       psql(
         databaseUrl,
+        `SELECT confdeltype::text FROM pg_constraint WHERE conname = 'AdminAuditLog_actorId_fkey'`,
+      ),
+    ).toBe('n');
+    expect(
+      psql(
+        databaseUrl,
         `SELECT enumlabel FROM pg_enum e JOIN pg_type t ON t.oid = e.enumtypid WHERE t.typname = 'AppointmentStatus' AND enumlabel = 'CHECKED_IN'`,
       ),
     ).toBe('CHECKED_IN');
@@ -166,5 +172,11 @@ describe('integrated migrations', () => {
         `SELECT tgname FROM pg_trigger WHERE tgname = 'DesignReport_resolve_on_design_delete'`,
       ),
     ).toBe('DesignReport_resolve_on_design_delete');
+    expect(
+      psql(
+        databaseUrl,
+        `SELECT confdeltype::text FROM pg_constraint WHERE conname = 'AdminAuditLog_actorId_fkey'`,
+      ),
+    ).toBe('n');
   });
 });

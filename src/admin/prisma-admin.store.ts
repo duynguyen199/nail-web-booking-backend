@@ -59,7 +59,8 @@ interface ReportRecord {
 
 interface AuditRecord {
   id: string;
-  actorId: string;
+  actorId: string | null;
+  recordedActorId: string;
   actorUsername: string;
   actorName: string;
   action: string;
@@ -243,6 +244,7 @@ interface AdminDatabase {
     create(args: {
       data: {
         actorId: string;
+        recordedActorId: string;
         actorUsername: string;
         actorName: string;
         action: string;
@@ -524,6 +526,7 @@ export class PrismaAdminStore implements AdminStore {
     const created = await this.db.adminAuditLog.create({
       data: {
         ...entry,
+        recordedActorId: entry.actorId,
         actorUsername: actor?.username ?? '',
         actorName: actor?.name ?? '',
         targetUserId: target?.id ?? null,
@@ -595,7 +598,7 @@ export class PrismaAdminStore implements AdminStore {
   ): Promise<Map<string, PersonRecord>> {
     const ids = new Set<string>();
     for (const row of rows) {
-      ids.add(row.actorId);
+      if (row.actorId) ids.add(row.actorId);
       if (row.targetUserId) ids.add(row.targetUserId);
       if (row.targetType === 'User' && row.targetId) ids.add(row.targetId);
       const techId = metadataOf(row.metadata)?.techId;
@@ -698,7 +701,7 @@ function toAudit(
   row: AuditRecord,
   people: Map<string, PersonRecord>,
 ): AuditRow {
-  const actor = people.get(row.actorId);
+  const actor = row.actorId ? people.get(row.actorId) : undefined;
   const metadata = metadataOf(row.metadata);
   const targetUserId =
     row.targetUserId ??
@@ -708,7 +711,7 @@ function toAudit(
   const target = targetUserId ? people.get(targetUserId) : undefined;
   return {
     id: row.id,
-    actorId: row.actorId,
+    actorId: row.recordedActorId || row.actorId || '',
     actorUsername: actor?.username || row.actorUsername,
     actorName: actor?.name || row.actorName,
     action: row.action,

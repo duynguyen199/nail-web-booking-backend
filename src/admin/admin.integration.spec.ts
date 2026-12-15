@@ -347,6 +347,77 @@ describe('Admin integration', () => {
     expect(stringField(entry, 'targetUsername')).toBe('tech_admin');
     expect(stringField(entry, 'targetName')).toBe('North Studio');
   });
+
+  it('keeps audit history after the acting administrator is deleted', async () => {
+    const server = http();
+    const target = await registerAndSignIn(
+      server,
+      sent,
+      'audit_target',
+      'CLIENT',
+    );
+    const provisioned = await request(server)
+      .post('/auth/admins')
+      .set('x-admin-provision-key', 'admin-provision-key')
+      .send({
+        username: 'history_admin',
+        email: 'history_admin@example.com',
+        password: 'StrongP@ssw0rd',
+        phoneNumber: '+12025550188',
+      })
+      .expect(201);
+    const signedIn = await request(server)
+      .post('/auth/signin')
+      .send({ username: 'history_admin', password: 'StrongP@ssw0rd' })
+      .expect(200);
+    const history = {
+      accessToken: textField(signedIn, 'accessToken'),
+      userId: textField(provisioned, 'id'),
+    };
+    await request(server)
+      .post(`/admin/users/${target.userId}/suspend`)
+      .set('Authorization', `Bearer ${history.accessToken}`)
+      .send({ note: 'Retention check' })
+      .expect(200);
+
+    execFileSync('psql', [
+      process.env.DATABASE_URL ?? '',
+      '-v',
+      'ON_ERROR_STOP=1',
+      '-c',
+      `DELETE FROM "User" WHERE id = '${history.userId}'`,
+    ]);
+    const stored = execFileSync(
+      'psql',
+      [
+        process.env.DATABASE_URL ?? '',
+        '-t',
+        '-A',
+        '-c',
+        `SELECT "recordedActorId" || '|' || COALESCE("actorId", '') || '|' || "actorUsername" || '|' || "actorName" || '|' || action || '|' || COALESCE("targetUserId", '') || '|' || COALESCE("targetUsername", '') || '|' || ("createdAt" IS NOT NULL) FROM "AdminAuditLog" WHERE action = 'ACCOUNT_SUSPENDED' AND "recordedActorId" = '${history.userId}'`,
+      ],
+      { encoding: 'utf8' },
+    ).trim();
+    expect(stored).toBe(
+      `${history.userId}||history_admin|history_admin|ACCOUNT_SUSPENDED|${target.userId}|audit_target|true`,
+    );
+
+    const listed = await request(server)
+      .get('/admin/audit-logs')
+      .query({ action: 'ACCOUNT_SUSPENDED' })
+      .set('Authorization', `Bearer ${admin.accessToken}`)
+      .expect(200);
+    const entry = asRecords(listed).find(
+      (row) => stringField(row, 'actorId') === history.userId,
+    );
+    expect(stringField(entry, 'actorUsername')).toBe('history_admin');
+    expect(stringField(entry, 'actorName')).toBe('history_admin');
+    expect(stringField(entry, 'action')).toBe('ACCOUNT_SUSPENDED');
+    expect(stringField(entry, 'targetUserId')).toBe(target.userId);
+    expect(stringField(entry, 'targetUsername')).toBe('audit_target');
+    expect(stringField(entry, 'createdAt').length).toBeGreaterThan(0);
+    expect(stringField(entry, 'targetId')).toBe(target.userId);
+  });
 });
 
 interface Session {

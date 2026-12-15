@@ -171,6 +171,7 @@ export class ServicesService {
     await this.prismaService.adminAuditLog.create({
       data: {
         actorId,
+        recordedActorId: actorId,
         action,
         targetType: 'Service',
         targetId,

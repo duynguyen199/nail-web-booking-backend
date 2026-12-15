@@ -96,7 +96,7 @@ Lifecycle: `PATCH /appointment/:id/confirm`, `PATCH /appointment/:id/deny` with 
 }
 ```
 
-`actorName` and `targetName` use the client full name, then the technician business name, then the username.
+`actorName` and `targetName` use the client full name, then the technician business name, then the username. Deleting the acting account leaves the audit row. `actorId` stays the id recorded at the time, with the saved username and name. A working period may cross midnight (`22:00-02:00`). The portion after midnight is offered on the next local date. A local time skipped by daylight saving is rejected. A repeated local time uses the earlier instant. Availability and appointments parse instants with the same function, and both use these working windows.
 
 ## Endpoints
 

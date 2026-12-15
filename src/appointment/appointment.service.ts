@@ -5,7 +5,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { addMinutes, parseISO } from 'date-fns';
+import { addMinutes } from 'date-fns';
 import {
   Appointment,
   AppointmentStatus,
@@ -16,6 +16,7 @@ import { NotificationService } from 'src/notification/notification.service';
 import { PrismaService } from 'src/prisma/prisma.service';
 import { JobDispatch } from 'src/queue/job-dispatch';
 import { readSchedulingPolicy } from 'src/scheduling/policy';
+import { parseInstant } from 'src/scheduling/time-zone';
 import { ScheduleService } from 'src/scheduling/schedule.service';
 import { CreateAppointmentDto } from './dto/create-appointment.dto';
 
@@ -96,10 +97,7 @@ export class AppointmentService {
     if (client.accountStatus !== 'ACTIVE') {
       throw new ForbiddenException('Account is not active');
     }
-    const start = parseISO(startAt);
-    if (Number.isNaN(start.getTime())) {
-      throw new BadRequestException('Invalid start time');
-    }
+    const start = requiredInstant(startAt);
     if (start.getTime() < Date.now()) {
       throw new BadRequestException('Appointments cannot start in the past');
     }
@@ -243,10 +241,7 @@ export class AppointmentService {
       readSchedulingPolicy().rescheduleNoticeHours,
       'rescheduled',
     );
-    const start = parseISO(startAt);
-    if (Number.isNaN(start.getTime())) {
-      throw new BadRequestException('Invalid start time');
-    }
+    const start = requiredInstant(startAt);
     if (start.getTime() < Date.now()) {
       throw new BadRequestException('Appointments cannot start in the past');
     }
@@ -511,6 +506,14 @@ export class AppointmentService {
         },
       });
     }
+  }
+}
+
+function requiredInstant(value: string): Date {
+  try {
+    return parseInstant(value);
+  } catch {
+    throw new BadRequestException('Invalid start time');
   }
 }
 

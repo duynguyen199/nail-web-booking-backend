@@ -355,6 +355,7 @@ export class AuthService {
     await this.db.adminAuditLog.create({
       data: {
         actorId,
+        recordedActorId: actorId,
         action,
         targetType,
         targetId,

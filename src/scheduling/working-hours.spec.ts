@@ -5,6 +5,7 @@ import {
   closureOn,
   parseWorkingHours,
   periodsToIntervals,
+  windowsForLocalDate,
 } from './working-hours';
 
 describe('working hours', () => {
@@ -84,6 +85,67 @@ describe('working hours', () => {
     expect(() =>
       zonedTimeToUtc('2026-03-08', '02:30', 'America/New_York'),
     ).toThrow('does not exist');
+  });
+
+  it('keeps the earlier instant when a local time repeats and rejects a gap', () => {
+    const earlier = zonedTimeToUtc('2026-11-01', '01:30', 'America/New_York');
+    expect(earlier.toISOString()).toBe('2026-11-01T05:30:00.000Z');
+    expect(() =>
+      zonedTimeToUtc('2026-03-08', '02:00', 'America/New_York'),
+    ).toThrow('does not exist');
+  });
+
+  it('lets a working period cross midnight', () => {
+    const schedule = parseWorkingHours(
+      {
+        timeZone: 'America/New_York',
+        week: {
+          monday: [{ start: '22:00', end: '02:00' }],
+          tuesday: [{ start: '09:00', end: '17:00' }],
+        },
+        holidays: [{ date: '2027-02-02' }],
+      },
+      null,
+    );
+    expect(schedule.week.monday).toEqual([{ start: '22:00', end: '02:00' }]);
+    const monday = windowsForLocalDate(
+      schedule,
+      '2027-02-01',
+      'America/New_York',
+    );
+    expect(monday).toEqual([
+      {
+        start: new Date('2027-02-02T03:00:00.000Z'),
+        end: new Date('2027-02-02T05:00:00.000Z'),
+      },
+    ]);
+    const openTuesday = parseWorkingHours(
+      {
+        timeZone: 'America/New_York',
+        monday: ['22:00-02:00'],
+      },
+      null,
+    );
+    const tuesday = windowsForLocalDate(
+      openTuesday,
+      '2027-02-02',
+      'America/New_York',
+    );
+    expect(tuesday[0]?.start.toISOString()).toBe('2027-02-02T03:00:00.000Z');
+    expect(tuesday[0]?.end.toISOString()).toBe('2027-02-02T07:00:00.000Z');
+    const slots = slotsInside(
+      tuesday,
+      60,
+      0,
+      new Date('2027-01-01T00:00:00Z'),
+    ).filter(
+      (slot) =>
+        slot.start.toISOString().startsWith('2027-02-02T05') ||
+        slot.start.toISOString().startsWith('2027-02-02T06'),
+    );
+    expect(slots.map((slot) => slot.start.toISOString())).toContain(
+      '2027-02-02T05:00:00.000Z',
+    );
   });
 
   it('drops a slot that would run through the lunch gap', () => {

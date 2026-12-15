@@ -12,15 +12,14 @@ import {
   slotsInside,
   subtractIntervals,
   unionIntervals,
-  type Interval,
 } from './intervals';
 import { readSchedulingPolicy } from './policy';
 import { resolveTechnicianUserId } from './technician-id';
-import { localDayBounds, weekdayForDate, zonedParts } from './time-zone';
+import { localDayBounds, zonedParts } from './time-zone';
 import {
   closureOn,
   parseWorkingHours,
-  periodsToIntervals,
+  windowsForLocalDate,
   type WorkingSchedule,
 } from './working-hours';
 import { blockingStatuses } from './no-show';
@@ -121,18 +120,22 @@ export class ScheduleService {
       quote.durationMinutes,
       quote.bufferMinutes,
       now,
-    ).filter(
-      (slot) =>
-        !plan.appointments.some((appointment) =>
-          rangesConflict(
-            slot.start,
-            slot.end,
-            appointment.startAt,
-            appointment.endAt,
-            quote.bufferMinutes,
+    )
+      .filter(
+        (slot) => zonedParts(slot.start, quote.timeZone).date === localDate,
+      )
+      .filter(
+        (slot) =>
+          !plan.appointments.some((appointment) =>
+            rangesConflict(
+              slot.start,
+              slot.end,
+              appointment.startAt,
+              appointment.endAt,
+              quote.bufferMinutes,
+            ),
           ),
-        ),
-    );
+      );
     return {
       techId: quote.techUserId,
       profileId: quote.profileId,
@@ -238,20 +241,17 @@ export class ScheduleService {
   private async dayPlan(db: BookingDb, techUserId: string, localDate: string) {
     const tech = await this.requireBookableTechnician(db, techUserId);
     const bounds = localDayBounds(localDate, tech.timeZone);
-    const weekday = weekdayForDate(localDate, tech.timeZone);
     const closure = closureOn(tech.schedule, localDate);
     const weekly = closure
       ? []
-      : periodsToIntervals(
-          localDate,
-          tech.schedule.week[weekday],
-          tech.timeZone,
-        );
+      : windowsForLocalDate(tech.schedule, localDate, tech.timeZone);
+    const queryStart = new Date(bounds.start.getTime() - 24 * 60 * 60 * 1000);
+    const queryEnd = new Date(bounds.end.getTime() + 24 * 60 * 60 * 1000);
     const rows = await db.availability.findMany({
       where: {
         techId: techUserId,
-        startAt: { lt: bounds.end },
-        endAt: { gt: bounds.start },
+        startAt: { lt: queryEnd },
+        endAt: { gt: queryStart },
       },
     });
     const extra = closure
@@ -262,33 +262,20 @@ export class ScheduleService {
     const blocks = rows
       .filter((row) => row.status !== 'AVAILABLE')
       .map((row) => ({ start: row.startAt, end: row.endAt }));
-    const clipped = subtractIntervals(
+    const open = subtractIntervals(
       unionIntervals([...weekly, ...extra]),
       blocks,
-    )
-      .map((interval) => clip(interval, bounds))
-      .filter((interval) => interval.end.getTime() > interval.start.getTime());
+    ).filter((interval) => interval.end.getTime() > interval.start.getTime());
     const bufferMs = tech.profile.bufferMinutes * 60_000;
     const appointments = await db.appointment.findMany({
       where: {
         techId: techUserId,
         status: { in: blockingStatuses() },
-        startAt: { lt: new Date(bounds.end.getTime() + bufferMs) },
-        endAt: { gt: new Date(bounds.start.getTime() - bufferMs) },
+        startAt: { lt: new Date(queryEnd.getTime() + bufferMs) },
+        endAt: { gt: new Date(queryStart.getTime() - bufferMs) },
       },
       select: { id: true, startAt: true, endAt: true },
     });
-    return { open: clipped, appointments, closure };
+    return { open, appointments, closure };
   }
-}
-
-function clip(interval: Interval, bounds: Interval): Interval {
-  return {
-    start:
-      interval.start.getTime() < bounds.start.getTime()
-        ? bounds.start
-        : interval.start,
-    end:
-      interval.end.getTime() > bounds.end.getTime() ? bounds.end : interval.end,
-  };
 }
