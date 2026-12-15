@@ -25,6 +25,7 @@ model User {
   oneTimeTokens   OneTimeToken[]
 
   nailTechProfile NailTechProfile?
+  clientProfile   ClientProfile?
   clientAppointments Appointment[] @relation("ClientAppointments")
   techAppointments   Appointment[] @relation("TechAppointments")
   availabilities     Availability[]  // ✅ one user (tech) → many availabilities
@@ -55,8 +56,16 @@ model NailTechProfile {
   workingHours  Json
   createdAt     DateTime      @default(now())
   updatedAt     DateTime      @updatedAt
-  ratingAvg     Float         @default(0.0)
-  user          User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  ratingAvg         Float         @default(0.0)
+  businessName      String?
+  description       String?
+  profilePictureUrl String?
+  coverImageUrl     String?
+  specialties       String[]      @default([])
+  location          String?
+  timeZone          String?
+  socialLinks       Json?
+  user              User          @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
 }
@@ -101,7 +110,31 @@ model PortfolioImage{
   createdAt DateTime @default(now())
 
   tech User @relation(fields : [techId], references: [id], onDelete:Cascade)
+  favoriteDesigns ClientFavoriteDesign[]
   @@index([techId])
+}
+
+model ClientProfile {
+  id              String                 @id @default(uuid())
+  userId          String                 @unique
+  fullName        String?
+  nailPreferences Json?
+  createdAt       DateTime               @default(now())
+  updatedAt       DateTime               @updatedAt
+  user            User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  favoriteDesigns ClientFavoriteDesign[]
+}
+
+model ClientFavoriteDesign {
+  id               String         @id @default(uuid())
+  clientProfileId  String
+  portfolioImageId String
+  createdAt        DateTime       @default(now())
+  clientProfile    ClientProfile  @relation(fields: [clientProfileId], references: [id], onDelete: Cascade)
+  portfolioImage   PortfolioImage @relation(fields: [portfolioImageId], references: [id], onDelete: Cascade)
+
+  @@unique([clientProfileId, portfolioImageId])
+  @@index([clientProfileId])
 }
 
   model Notification{
