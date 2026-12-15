@@ -5,6 +5,7 @@ import { AutoCancelProcessor } from './auto-cancel.processor/auto-cancel.process
 import { PrismaService } from 'src/prisma/prisma.service';
 import { NotificationModule } from 'src/notification/notification.module';
 import { ReminderProcessors } from 'src/appointment/processors/reminder/reminder.processors';
+import { SmsModule } from 'src/sms/sms.module';
 
 @Module({
   imports: [
@@ -16,6 +17,7 @@ import { ReminderProcessors } from 'src/appointment/processors/reminder/reminder
     }),
     BullModule.registerQueue({ name: 'reminderQueue' }, { name: 'autoCancel' }),
     NotificationModule,
+    SmsModule,
   ],
   exports: [BullModule],
   providers: [AutoCancelProcessor, ReminderProcessors, PrismaService], // 👈 so other modules can @InjectQueue('autoCancel')

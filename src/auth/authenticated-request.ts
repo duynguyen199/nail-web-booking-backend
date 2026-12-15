@@ -1,6 +1,6 @@
-import { Request } from 'express';
-import { User } from 'generated/prisma';
+import type { Request } from 'express';
+import type { PublicUser } from './auth.types';
 
 export interface AuthenticatedRequest extends Request {
-  user?: User;
+  user: PublicUser;
 }

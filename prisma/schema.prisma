@@ -9,20 +9,24 @@ datasource db {
 }
 
 model User {
-  id          String   @id @default(uuid())
-  username    String   @unique
-  password    String
-  email       String   @unique
-  phoneNumber String
-  role        UserRole @default(CLIENT)
-  avatarUrl   String?
-  createdAt   DateTime @default(now())
+  id               String                    @id @default(uuid())
+  username         String                    @unique
+  password         String
+  email            String                    @unique
+  phoneNumber      String
+  role             UserRole                  @default(CLIENT)
+  avatarUrl        String?
+  emailVerifiedAt  DateTime?
+  accountStatus    AccountStatus             @default(ACTIVE)
+  technicianStatus TechnicianApprovalStatus?
+  createdAt        DateTime                  @default(now())
 
+  refreshSessions    RefreshSession[]
+  oneTimeTokens      OneTimeToken[]
   nailTechProfile    NailTechProfile?
-  clientAppointments Appointment[]    @relation("ClientAppointments")
-  techAppointments   Appointment[]    @relation("TechAppointments")
-  availabilities     Availability[] // ✅ one user (tech) → many availabilities
-
+  clientAppointments Appointment[]           @relation("ClientAppointments")
+  techAppointments   Appointment[]           @relation("TechAppointments")
+  availabilities     Availability[]
   portfolioImages    PortfolioImage[]
   technicianServices TechnicianService[]
   notifications      Notification[]
@@ -186,4 +190,50 @@ enum UserRole {
   CLIENT
   NAIL_TECH
   ADMIN
+}
+
+enum AccountStatus {
+  ACTIVE
+  SUSPENDED
+  DISABLED
+}
+
+enum TechnicianApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  SUSPENDED
+}
+
+enum OneTimeTokenPurpose {
+  EMAIL_VERIFICATION
+  PASSWORD_RESET
+}
+
+model RefreshSession {
+  id           String    @id @default(uuid())
+  userId       String
+  familyId     String
+  tokenHash    String    @unique
+  expiresAt    DateTime
+  revokedAt    DateTime?
+  replacedById String?
+  createdAt    DateTime  @default(now())
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([familyId])
+}
+
+model OneTimeToken {
+  id        String              @id @default(uuid())
+  userId    String
+  purpose   OneTimeTokenPurpose
+  tokenHash String              @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime            @default(now())
+  user      User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, purpose])
 }
