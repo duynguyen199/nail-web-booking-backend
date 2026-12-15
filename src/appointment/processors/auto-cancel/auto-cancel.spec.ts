@@ -1,15 +1,19 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { AutoCancel } from './auto-cancel.processor';
+import { PrismaService } from 'src/prisma/prisma.service';
+import { AutoCancelProcessor } from './auto-cancel.processor';
 
-describe('AutoCancel', () => {
-  let provider: AutoCancel;
+describe('AutoCancelProcessor', () => {
+  let provider: AutoCancelProcessor;
 
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
-      providers: [AutoCancel],
+      providers: [
+        AutoCancelProcessor,
+        { provide: PrismaService, useValue: {} },
+      ],
     }).compile();
 
-    provider = module.get<AutoCancel>(AutoCancel);
+    provider = module.get<AutoCancelProcessor>(AutoCancelProcessor);
   });
 
   it('should be defined', () => {

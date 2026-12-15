@@ -6,11 +6,14 @@ import { JwtModule } from '@nestjs/jwt';
 import { RolesGuard } from 'src/auth/roles.guard';
 
 @Module({
-  imports:[PrismaModule, JwtModule.register({
-    secret:process.env.JWT_SECRET || "your_jwt_secret",
-    signOptions:{expiresIn:"1h"}
-  })],
+  imports: [
+    PrismaModule,
+    JwtModule.register({
+      secret: process.env.JWT_SECRET || 'your_jwt_secret',
+      signOptions: { expiresIn: '1h' },
+    }),
+  ],
   controllers: [NailTechProfileController],
-  providers: [NailTechProfileService, RolesGuard]
+  providers: [NailTechProfileService, RolesGuard],
 })
 export class NailTechProfileModule {}

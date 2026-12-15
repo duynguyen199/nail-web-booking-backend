@@ -3,9 +3,23 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { NailTechProfile, Prisma } from 'generated/prisma';
 import { PrismaService } from 'src/prisma/prisma.service';
 import { CreateNailTechProfileDto } from './dto/create-nail-tech-profile.dto';
-import { NailTechProfile } from '../types/prisma';
+
+const publicUserSelect = {
+  id: true,
+  username: true,
+  email: true,
+  phoneNumber: true,
+  role: true,
+  avatarUrl: true,
+  createdAt: true,
+} as const satisfies Prisma.UserSelect;
+
+export type PublicNailTechProfile = Prisma.NailTechProfileGetPayload<{
+  include: { user: { select: typeof publicUserSelect } };
+}>;
 
 @Injectable()
 export class NailTechProfileService {
@@ -53,7 +67,7 @@ export class NailTechProfileService {
     sortYearOfExp: 'asc' | 'desc' = 'asc',
     yearOfExp?: number,
   ): Promise<{
-    data: NailTechProfile[];
+    data: PublicNailTechProfile[];
     total: number;
     page: number;
     limit: number;
@@ -69,16 +83,7 @@ export class NailTechProfileService {
         orderBy: { yearOfExp: sortYearOfExp },
         include: {
           user: {
-            select: {
-              id: true,
-              username: true,
-              email: true,
-              phoneNumber: true,
-              role: true,
-              avatarUrl: true,
-              createdAt: true,
-              // ❌ no password
-            },
+            select: publicUserSelect,
           },
         },
       }),
@@ -87,24 +92,15 @@ export class NailTechProfileService {
     const totalPages = Math.ceil(total / limit);
     return { data, total, page, limit, totalPages };
   }
-  async getTechById(id: string): Promise<NailTechProfile> {
+  async getTechById(id: string): Promise<PublicNailTechProfile> {
     const profile = await this.prismaService.nailTechProfile.findUnique({
       where: { id },
       include: {
         user: {
-          select: {
-            id: true,
-            username: true,
-            email: true,
-            phoneNumber: true,
-            role: true,
-            avatarUrl: true,
-            createdAt: true,
-            // ❌ no password
-          },
+          select: publicUserSelect,
         },
       },
-    })
+    });
     if (!profile) {
       throw new NotFoundException(404, 'profile not found');
     }

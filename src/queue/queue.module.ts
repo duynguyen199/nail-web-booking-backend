@@ -14,13 +14,10 @@ import { ReminderProcessors } from 'src/appointment/processors/reminder/reminder
     BullModule.forRoot({
       connection: { url: process.env.REDIS_URL },
     }),
-    BullModule.registerQueue(
-      { name: 'reminderQueue' },
-      { name: 'autoCancel' },
-    ),
+    BullModule.registerQueue({ name: 'reminderQueue' }, { name: 'autoCancel' }),
     NotificationModule,
   ],
   exports: [BullModule],
-  providers: [AutoCancelProcessor,ReminderProcessors, PrismaService], // 👈 so other modules can @InjectQueue('autoCancel')
+  providers: [AutoCancelProcessor, ReminderProcessors, PrismaService], // 👈 so other modules can @InjectQueue('autoCancel')
 })
 export class QueueModule {}
