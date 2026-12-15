@@ -1,19 +1,14 @@
 import { execFileSync } from 'child_process';
 import { readdirSync } from 'fs';
 import { join } from 'path';
+import {
+  dropDisposableDatabase,
+  recreateDisposableDatabase,
+} from 'src/testing/isolated-database';
 
-const adminUrl =
-  process.env.DATABASE_URL ??
-  'postgresql://postgres:postgres@127.0.0.1:5432/postgres';
-const preserveDatabase = 'nail_checked_in_preserve';
-const deployDatabase = 'nail_checked_in_deploy';
+const preserveDatabase = 'nail_test_checked_in_preserve';
+const deployDatabase = 'nail_test_checked_in_deploy';
 const migrationName = '20261215153000_add_checked_in_appointment_status';
-
-function databaseUrl(name: string): string {
-  const url = new URL(adminUrl);
-  url.pathname = `/${name}`;
-  return url.toString();
-}
 
 function psql(connectionString: string, sql: string): string {
   return execFileSync(
@@ -33,30 +28,12 @@ function psqlFile(connectionString: string, file: string): void {
   );
 }
 
-function recreate(name: string): string {
-  psql(
-    adminUrl,
-    `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '${name}' AND pid <> pg_backend_pid()`,
-  );
-  psql(adminUrl, `DROP DATABASE IF EXISTS "${name}"`);
-  psql(adminUrl, `CREATE DATABASE "${name}"`);
-  return databaseUrl(name);
-}
-
-function drop(name: string): void {
-  psql(
-    adminUrl,
-    `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '${name}' AND pid <> pg_backend_pid()`,
-  );
-  psql(adminUrl, `DROP DATABASE IF EXISTS "${name}"`);
-}
-
 describe('CHECKED_IN appointment status migration', () => {
   const migrationsDir = join(process.cwd(), 'prisma/migrations');
   let preservedUrl = '';
 
   beforeAll(() => {
-    preservedUrl = recreate(preserveDatabase);
+    preservedUrl = recreateDisposableDatabase(preserveDatabase);
     const folders = readdirSync(migrationsDir)
       .filter(
         (name) => name !== 'migration_lock.toml' && name !== migrationName,
@@ -97,8 +74,8 @@ describe('CHECKED_IN appointment status migration', () => {
   });
 
   afterAll(() => {
-    drop(preserveDatabase);
-    drop(deployDatabase);
+    dropDisposableDatabase(preserveDatabase);
+    dropDisposableDatabase(deployDatabase);
   });
 
   it('keeps existing appointments and catalog rows when the status is added', () => {
@@ -128,7 +105,7 @@ describe('CHECKED_IN appointment status migration', () => {
   });
 
   it('applies through Prisma migrate deploy on an empty database', () => {
-    const deployedUrl = recreate(deployDatabase);
+    const deployedUrl = recreateDisposableDatabase(deployDatabase);
     const output = execFileSync(
       'pnpm',
       ['exec', 'prisma', 'migrate', 'deploy'],
