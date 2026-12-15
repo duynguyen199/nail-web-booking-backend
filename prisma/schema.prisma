@@ -32,6 +32,9 @@ model User {
   technicianServices TechnicianService[]
   notifications      Notification[]
   storedImages       StoredImage[]
+  auditLogs          AdminAuditLog[]
+  designReports      DesignReport[]          @relation("DesignReports")
+  resolvedReports    DesignReport[]          @relation("ResolvedDesignReports")
 }
 
 model Service {
@@ -41,12 +44,25 @@ model Service {
   durationMinutes Int
   price           Float
   isActive        Boolean  @default(true)
+  categoryId      String?
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
-  //relations
   appointments       Appointment[]
   technicianServices TechnicianService[]
+  category           ServiceCategory?    @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+
+  @@index([categoryId])
+}
+
+model ServiceCategory {
+  id          String    @id @default(uuid())
+  name        String    @unique
+  description String?
+  isActive    Boolean   @default(true)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  services    Service[]
 }
 
 /// A technician's own price and duration for a catalog service.
@@ -141,6 +157,7 @@ model PortfolioImage {
   technicianService TechnicianService?      @relation(fields: [technicianServiceId], references: [id], onDelete: Restrict)
   favoriteDesigns   ClientFavoriteDesign[]
   photos            StoredImage[]
+  reports           DesignReport[]
 
   @@index([techId])
   @@index([technicianServiceId])
@@ -257,6 +274,46 @@ model RefreshSession {
 
   @@index([userId])
   @@index([familyId])
+}
+
+enum DesignReportStatus {
+  OPEN
+  DISMISSED
+  REMOVED
+}
+
+model DesignReport {
+  id               String             @id @default(uuid())
+  portfolioImageId String
+  reporterId       String
+  reason           String
+  status           DesignReportStatus @default(OPEN)
+  createdAt        DateTime           @default(now())
+  resolvedAt       DateTime?
+  resolvedById     String?
+
+  portfolioImage PortfolioImage @relation(fields: [portfolioImageId], references: [id], onDelete: Cascade)
+  reporter       User           @relation("DesignReports", fields: [reporterId], references: [id], onDelete: Cascade)
+  resolver       User?          @relation("ResolvedDesignReports", fields: [resolvedById], references: [id], onDelete: SetNull)
+
+  @@unique([reporterId, portfolioImageId])
+  @@index([status])
+  @@index([portfolioImageId])
+}
+
+model AdminAuditLog {
+  id         String   @id @default(uuid())
+  actorId    String
+  action     String
+  targetType String
+  targetId   String?
+  metadata   Json?
+  createdAt  DateTime @default(now())
+  actor      User     @relation(fields: [actorId], references: [id], onDelete: Cascade)
+
+  @@index([actorId])
+  @@index([createdAt])
+  @@index([action])
 }
 
 enum ImagePurpose {
