@@ -101,6 +101,17 @@ export interface AuthDatabase {
       data: { usedAt: Date };
     }): Promise<{ count: number }>;
   };
+  adminAuditLog: {
+    create(args: { data: AuditCreate }): Promise<unknown>;
+  };
+}
+
+export interface AuditCreate {
+  actorId: string;
+  action: string;
+  targetType: string;
+  targetId: string;
+  metadata: Record<string, string | null> | null;
 }
 
 export interface UserCreate {

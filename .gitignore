@@ -7,6 +7,7 @@
 # Logs
 logs
 *.log
+dump.rdb
 npm-debug.log*
 pnpm-debug.log*
 yarn-debug.log*

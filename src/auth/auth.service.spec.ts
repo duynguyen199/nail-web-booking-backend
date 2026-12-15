@@ -9,6 +9,7 @@ import { compare } from 'bcrypt';
 import { PrismaService } from 'src/prisma/prisma.service';
 import { AuthService } from './auth.service';
 import type {
+  AuditCreate,
   AuthDatabase,
   AuthUser,
   OneTimeRow,
@@ -19,7 +20,7 @@ import { MailService, type OutboundMail } from './mail.service';
 
 describe('AuthService', () => {
   const sent: OutboundMail[] = [];
-  let db: AuthDatabase;
+  let db: AuthDatabase & { audits: AuditCreate[] };
   let service: AuthService;
 
   beforeEach(() => {
@@ -196,6 +197,10 @@ describe('AuthService', () => {
       'APPROVED',
     );
     expect(approved.technicianStatus).toBe('APPROVED');
+    expect(db.audits.map((entry) => entry.action)).toEqual([
+      'ADMIN_PROVISIONED',
+      'TECHNICIAN_APPROVED',
+    ]);
   });
 });
 
@@ -211,10 +216,11 @@ function settled<T>(value: T): Promise<T> {
   return Promise.resolve(value);
 }
 
-function createMemoryAuthDatabase(): AuthDatabase {
+function createMemoryAuthDatabase(): AuthDatabase & { audits: AuditCreate[] } {
   const users: AuthUser[] = [];
   const sessions: RefreshRow[] = [];
   const tokens: OneTimeRow[] = [];
+  const audits: AuditCreate[] = [];
   let sequence = 0;
   const nextId = () =>
     `00000000-0000-4000-8000-${String(++sequence).padStart(12, '0')}`;
@@ -370,5 +376,12 @@ function createMemoryAuthDatabase(): AuthDatabase {
         return settled({ count: matches.length });
       },
     },
+    adminAuditLog: {
+      create({ data }) {
+        audits.push(data);
+        return settled(data);
+      },
+    },
+    audits,
   };
 }

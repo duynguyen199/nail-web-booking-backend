@@ -91,6 +91,9 @@ export class AuthService {
       accountStatus: 'ACTIVE',
       technicianStatus: null,
     });
+    await this.recordAudit(user.id, 'ADMIN_PROVISIONED', 'User', user.id, {
+      source: 'provision-key',
+    });
     return toPublicUser(user);
   }
 
@@ -276,6 +279,10 @@ export class AuthService {
     if (current.role !== role) {
       await this.logoutAll(userId);
     }
+    await this.recordAudit(actorId, 'ROLE_CHANGED', 'User', userId, {
+      from: current.role,
+      to: role,
+    });
     return toPublicUser(user);
   }
 
@@ -300,6 +307,13 @@ export class AuthService {
     if (status !== 'APPROVED') {
       await this.logoutAll(userId);
     }
+    await this.recordAudit(
+      actorId,
+      technicianAuditAction(status),
+      'User',
+      userId,
+      { from: current.technicianStatus, to: status },
+    );
     return toPublicUser(user);
   }
 
@@ -319,7 +333,34 @@ export class AuthService {
     if (status !== 'ACTIVE') {
       await this.logoutAll(userId);
     }
+    await this.recordAudit(
+      actorId,
+      accountAuditAction(status),
+      'User',
+      userId,
+      {
+        to: status,
+      },
+    );
     return toPublicUser(user);
+  }
+
+  private async recordAudit(
+    actorId: string,
+    action: string,
+    targetType: string,
+    targetId: string,
+    metadata: Record<string, string | null>,
+  ): Promise<void> {
+    await this.db.adminAuditLog.create({
+      data: {
+        actorId,
+        action,
+        targetType,
+        targetId,
+        metadata,
+      },
+    });
   }
 
   private assertPublicRole(role: string): void {
@@ -460,6 +501,19 @@ export class AuthService {
       data: { revokedAt: new Date() },
     });
   }
+}
+
+function technicianAuditAction(status: TechnicianStatusName): string {
+  if (status === 'APPROVED') return 'TECHNICIAN_APPROVED';
+  if (status === 'REJECTED') return 'TECHNICIAN_REJECTED';
+  if (status === 'SUSPENDED') return 'TECHNICIAN_SUSPENDED';
+  return 'TECHNICIAN_STATUS_CHANGED';
+}
+
+function accountAuditAction(status: AccountStatusName): string {
+  if (status === 'SUSPENDED') return 'ACCOUNT_SUSPENDED';
+  if (status === 'DISABLED') return 'ACCOUNT_DISABLED';
+  return 'ACCOUNT_REACTIVATED';
 }
 
 function isUniqueConflict(error: unknown): boolean {
