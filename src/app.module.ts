@@ -8,6 +8,7 @@ import { AvailabilityModule } from './availability/availability.module';
 import { SlotsModule } from './slots/slots.module';
 import { AppointmentModule } from './appointment/appointment.module';
 import { S3Module } from './s3/s3.module';
+import { AdminModule } from './admin/admin.module';
 import { ImageModule } from './images/image.module';
 import { PortfolioModule } from './portfolio/portfolio.module';
 import { NotificationModule } from './notification/notification.module';
@@ -38,6 +39,7 @@ import { SmsModule } from './sms/sms.module';
     AppointmentModule,
     S3Module,
     ImageModule,
+    AdminModule,
     PortfolioModule,
     NotificationModule,
     QueueModule,
