@@ -1,5 +1,18 @@
-import { ApiProperty } from '@nestjs/swagger';
-import { IsInt, IsNumber, IsObject, IsString } from 'class-validator';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { Type } from 'class-transformer';
+import {
+  ArrayMaxSize,
+  IsArray,
+  IsInt,
+  IsNumber,
+  IsObject,
+  IsOptional,
+  IsString,
+  IsUrl,
+  MaxLength,
+  ValidateNested,
+} from 'class-validator';
+import { SocialLinksDto } from 'src/profiles/dto/update-technician-profile.dto';
 
 export class CreateNailTechProfileDto {
   // model NailTechProfile{
@@ -23,6 +36,7 @@ export class CreateNailTechProfileDto {
   })
   userId: string;
 
+  @IsOptional()
   @IsString()
   @ApiProperty({
     description: 'bio of a nail tech',
@@ -64,4 +78,52 @@ export class CreateNailTechProfileDto {
     required: true,
   })
   workingHours: Record<string, string[]>;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  @ApiPropertyOptional({ example: 'Mina Nails' })
+  businessName?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  @ApiPropertyOptional()
+  description?: string;
+
+  @IsOptional()
+  @IsUrl()
+  @ApiPropertyOptional()
+  profilePictureUrl?: string;
+
+  @IsOptional()
+  @IsUrl()
+  @ApiPropertyOptional()
+  coverImageUrl?: string;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(20)
+  @IsString({ each: true })
+  @MaxLength(40, { each: true })
+  @ApiPropertyOptional({ example: ['gel'] })
+  specialties?: string[];
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  @ApiPropertyOptional()
+  location?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  @ApiPropertyOptional({ example: 'America/New_York' })
+  timeZone?: string;
+
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => SocialLinksDto)
+  @ApiPropertyOptional({ type: SocialLinksDto })
+  socialLinks?: SocialLinksDto;
 }

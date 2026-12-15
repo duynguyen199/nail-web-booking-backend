@@ -1,5 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { PrismaService } from 'src/prisma/prisma.service';
+import { ProfilesService } from 'src/profiles/profiles.service';
 import { NailTechProfileService } from './nail-tech-profile.service';
 
 describe('NailTechProfileService', () => {
@@ -9,11 +9,11 @@ describe('NailTechProfileService', () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         NailTechProfileService,
-        { provide: PrismaService, useValue: {} },
+        { provide: ProfilesService, useValue: {} },
       ],
     }).compile();
 
-    service = module.get<NailTechProfileService>(NailTechProfileService);
+    service = module.get(NailTechProfileService);
   });
 
   it('should be defined', () => {

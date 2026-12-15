@@ -24,6 +24,7 @@ model User {
   refreshSessions    RefreshSession[]
   oneTimeTokens      OneTimeToken[]
   nailTechProfile    NailTechProfile?
+  clientProfile      ClientProfile?
   clientAppointments Appointment[]           @relation("ClientAppointments")
   techAppointments   Appointment[]           @relation("TechAppointments")
   availabilities     Availability[]
@@ -76,11 +77,19 @@ model NailTechProfile {
   bio           String?
   yearOfExp     Int      @default(0)
   bufferMinutes Int      @default(15)
-  workingHours  Json
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
-  ratingAvg     Float    @default(0.0)
-  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workingHours      Json
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+  ratingAvg         Float     @default(0.0)
+  businessName      String?
+  description       String?
+  profilePictureUrl String?
+  coverImageUrl     String?
+  specialties       String[]  @default([])
+  location          String?
+  timeZone          String?
+  socialLinks       Json?
+  user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
 }
@@ -128,11 +137,35 @@ model PortfolioImage {
   /// Null when the design is shown without a price.
   technicianServiceId String?
 
-  tech              User               @relation(fields: [techId], references: [id], onDelete: Cascade)
-  technicianService TechnicianService? @relation(fields: [technicianServiceId], references: [id], onDelete: Restrict)
+  tech              User                    @relation(fields: [techId], references: [id], onDelete: Cascade)
+  technicianService TechnicianService?      @relation(fields: [technicianServiceId], references: [id], onDelete: Restrict)
+  favoriteDesigns   ClientFavoriteDesign[]
 
   @@index([techId])
   @@index([technicianServiceId])
+}
+
+model ClientProfile {
+  id              String                 @id @default(uuid())
+  userId          String                 @unique
+  fullName        String?
+  nailPreferences Json?
+  createdAt       DateTime               @default(now())
+  updatedAt       DateTime               @updatedAt
+  user            User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  favoriteDesigns ClientFavoriteDesign[]
+}
+
+model ClientFavoriteDesign {
+  id               String         @id @default(uuid())
+  clientProfileId  String
+  portfolioImageId String
+  createdAt        DateTime       @default(now())
+  clientProfile    ClientProfile  @relation(fields: [clientProfileId], references: [id], onDelete: Cascade)
+  portfolioImage   PortfolioImage @relation(fields: [portfolioImageId], references: [id], onDelete: Cascade)
+
+  @@unique([clientProfileId, portfolioImageId])
+  @@index([clientProfileId])
 }
 
 model Notification {
@@ -142,9 +175,9 @@ model Notification {
   title     String
   body      String?
   isRead    Boolean          @default(false)
-  payload   Json? // 👈 structured metadata for frontend
+  payload   Json?
   createdAt DateTime         @default(now())
-  readAt    DateTime? // 👈 when user viewed it
+  readAt    DateTime?
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 

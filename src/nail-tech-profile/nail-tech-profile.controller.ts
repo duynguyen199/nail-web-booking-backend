@@ -1,12 +1,13 @@
 import {
   Body,
   Controller,
+  ForbiddenException,
   Get,
-  NotFoundException,
   Param,
+  ParseUUIDPipe,
   Post,
   Query,
-  SetMetadata,
+  Req,
   UseGuards,
 } from '@nestjs/common';
 import {
@@ -15,17 +16,13 @@ import {
   ApiOkResponse,
   ApiParam,
   ApiQuery,
-  ApiResponse,
   ApiTags,
 } from '@nestjs/swagger';
-import { Roles } from 'src/auth/roles.decorator';
-import { RolesGuard } from 'src/auth/roles.guard';
-import { NailTechProfile } from 'generated/prisma';
+import type { AuthenticatedRequest } from 'src/auth/authenticated-request';
+import { JwtAuthGuard } from 'src/auth/jwt-auth.guard';
+import type { TechnicianProfileView } from 'src/profiles/profile.types';
 import { CreateNailTechProfileDto } from './dto/create-nail-tech-profile.dto';
-import {
-  NailTechProfileService,
-  PublicNailTechProfile,
-} from './nail-tech-profile.service';
+import { NailTechProfileService } from './nail-tech-profile.service';
 
 @Controller('nail-tech-profile')
 @ApiTags('nail-tech-profile')
@@ -33,104 +30,53 @@ export class NailTechProfileController {
   constructor(
     private readonly nailTechProfileService: NailTechProfileService,
   ) {}
-  @Post('/create')
-  @UseGuards(RolesGuard)
-  @Roles('NAIL_TECH', 'ADMIN')
-  @ApiOkResponse({ description: 'Service created successfully.' })
+
+  @Post('create')
+  @UseGuards(JwtAuthGuard)
+  @ApiOkResponse({
+    description:
+      'Technician profile created. Picture and cover fields are URLs. Portfolio images stay on /portfolio and catalog services stay on /services.',
+  })
   @ApiBody({ type: CreateNailTechProfileDto })
   @ApiBearerAuth('access-token')
-  async createNailTechProfile(
-    @Body() createNailTechProfileDto: CreateNailTechProfileDto,
-  ): Promise<NailTechProfile> {
-    return this.nailTechProfileService.createNailTechProfile(
-      createNailTechProfileDto.userId, // Pass userId instead of email
-      createNailTechProfileDto,
-    );
+  createNailTechProfile(
+    @Req() req: AuthenticatedRequest,
+    @Body() dto: CreateNailTechProfileDto,
+  ): Promise<TechnicianProfileView> {
+    if (dto.userId !== req.user.id) {
+      throw new ForbiddenException('You can only create your own profile');
+    }
+    return this.nailTechProfileService.createNailTechProfile(req.user.id, dto);
   }
 
   @Get()
-  @SetMetadata('isPublic', true)
   @ApiOkResponse({
-    description: 'List of technician',
-    schema: {
-      type: 'object',
-      properties: {
-        data: {
-          type: 'array',
-          items: { $ref: '#/components/schemas/NailTechProfile' }, // Updated to match Prisma type
-        },
-        total: { type: 'number' },
-        page: { type: 'number' },
-        limit: { type: 'number' },
-        totalPages: { type: 'number' },
-      },
-    },
+    description: 'Approved technicians. Pending technicians are omitted.',
   })
-  @ApiQuery({
-    name: 'page',
-    required: false,
-    type: Number,
-    description: 'Page number for pagination',
-    example: 1,
-  })
-  @ApiQuery({
-    name: 'limit',
-    required: false,
-    type: Number,
-    description: 'Number of items per page',
-    example: 10,
-  })
-  @ApiQuery({
-    name: 'sortYearOfExp',
-    required: false,
-    type: String,
-    description: 'Sort by year of experience (asc or desc',
-    example: 'asc',
-  })
-  @ApiQuery({
-    name: 'yearOfExp',
-    required: false,
-    type: Number,
-    example: 5,
-  })
-  async getTechProfiles(
-    @Query('page') page: number = 1,
-    @Query('limit') limit: number = 10,
+  @ApiQuery({ name: 'page', required: false, example: 1 })
+  @ApiQuery({ name: 'limit', required: false, example: 10 })
+  @ApiQuery({ name: 'sortYearOfExp', required: false, example: 'asc' })
+  @ApiQuery({ name: 'yearOfExp', required: false, example: 5 })
+  getTechProfiles(
+    @Query('page') page = 1,
+    @Query('limit') limit = 10,
     @Query('sortYearOfExp') sortYearOfExp: 'asc' | 'desc' = 'asc',
     @Query('yearOfExp') yearOfExp?: number,
   ) {
     return this.nailTechProfileService.getAllTech(
-      page,
-      limit,
+      Number(page),
+      Number(limit),
       sortYearOfExp,
-      yearOfExp,
+      yearOfExp === undefined ? undefined : Number(yearOfExp),
     );
   }
 
   @Get(':id')
-  @SetMetadata('isPublic', true)
-  @ApiOkResponse({
-    description: 'Returns the nail tech profile',
-  })
-  @ApiParam({
-    name: 'id',
-    type: String,
-    description: 'The unique identifier of the nail tech profile',
-    example: '12345',
-  })
-  @ApiResponse({
-    status: 404,
-    description: 'Nail tech profile not found',
-  })
-  async getTechById(@Param('id') id: string): Promise<PublicNailTechProfile> {
-    try {
-      const profile = await this.nailTechProfileService.getTechById(id);
-      return profile;
-    } catch (error: unknown) {
-      if (error instanceof NotFoundException) {
-        throw error;
-      }
-      throw new NotFoundException(`Nail tech profile with ID ${id} not found`);
-    }
+  @ApiOkResponse({ description: 'Public technician profile and portfolio' })
+  @ApiParam({ name: 'id', format: 'uuid' })
+  getTechById(
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<TechnicianProfileView> {
+    return this.nailTechProfileService.getTechById(id);
   }
 }
