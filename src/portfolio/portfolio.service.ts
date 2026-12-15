@@ -1,10 +1,23 @@
 import { PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
-import { Inject, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  Inject,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { randomUUID } from 'crypto';
 import { NotificationType } from '../types/prisma';
 import { extname } from 'path';
 import { PrismaService } from 'src/prisma/prisma.service';
 import { S3_CLIENT } from 'src/s3/s3.module';
+import { PublicPortfolioDesign, toPublicDesign } from './public-design';
+
+const designInclude = {
+  technicianService: { include: { service: true } },
+} as const;
+
+type Actor = { id: string; role: string };
 
 @Injectable()
 export class PortfolioService {
@@ -34,6 +47,7 @@ export class PortfolioService {
     // Save record to DB
     const image = await this.prisma.portfolioImage.create({
       data: { techId, key, url },
+      include: designInclude,
     });
     // Create a notification
     await this.prisma.notification.create({
@@ -44,12 +58,73 @@ export class PortfolioService {
         body: `You uploaded ${file.originalname}`,
       },
     });
-    return image;
+    return toPublicDesign(image);
   }
-  async getPortfolioByTechId(techId: string) {
-    return this.prisma.portfolioImage.findMany({
+
+  async getPortfolioByTechId(techId: string): Promise<PublicPortfolioDesign[]> {
+    const images = await this.prisma.portfolioImage.findMany({
       where: { techId },
       orderBy: { createdAt: 'desc' },
+      include: designInclude,
     });
+    return images.map((image) => toPublicDesign(image));
   }
+
+  async linkDesign(
+    actor: Actor,
+    designId: string,
+    technicianServiceId: string | null,
+  ): Promise<PublicPortfolioDesign> {
+    const image = await this.prisma.portfolioImage.findUnique({
+      where: { id: designId },
+    });
+    if (!image) throw new NotFoundException('Design not found');
+    if (actor.role !== 'NAIL_TECH' && actor.role !== 'ADMIN') {
+      throw new ForbiddenException('You can only update your own portfolio');
+    }
+    if (actor.role === 'NAIL_TECH' && image.techId !== actor.id) {
+      throw new ForbiddenException('You can only update your own portfolio');
+    }
+
+    if (technicianServiceId) {
+      const offering = await this.prisma.technicianService.findUnique({
+        where: { id: technicianServiceId },
+        include: { service: true },
+      });
+      if (!offering)
+        throw new NotFoundException('Technician service not found');
+      if (offering.techId !== image.techId) {
+        throw new ForbiddenException(
+          'This service belongs to a different technician',
+        );
+      }
+      if (!offering.isActive || !offering.service.isActive) {
+        throw new BadRequestException('This service is not available to link');
+      }
+    }
+
+    try {
+      const updated = await this.prisma.portfolioImage.update({
+        where: { id: designId },
+        data: { technicianServiceId },
+        include: designInclude,
+      });
+      return toPublicDesign(updated);
+    } catch (error) {
+      if (isTechnicianOwnershipError(error)) {
+        throw new ForbiddenException(
+          'This service belongs to a different technician',
+        );
+      }
+      throw error;
+    }
+  }
+}
+
+function isTechnicianOwnershipError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  return (
+    message.includes('PortfolioImage_technician_service_same_tech_fkey') ||
+    message.includes('23503')
+  );
 }

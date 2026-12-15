@@ -17,6 +17,8 @@ describe('ServicesController', () => {
             getListService: jest.fn(),
             removeService: jest.fn(),
             updateService: jest.fn(),
+            createTechnicianService: jest.fn(),
+            listTechnicianServices: jest.fn(),
           },
         },
       ],
