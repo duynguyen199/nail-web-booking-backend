@@ -43,27 +43,33 @@ export type PortfolioImageWithService = {
   technicianService: LinkedTechnicianService | null;
 };
 
+function activeOffering(
+  offering: LinkedTechnicianService | null,
+): PublicPortfolioService | null {
+  if (!offering?.isActive || !offering.service?.isActive) {
+    return null;
+  }
+  return {
+    id: offering.id,
+    serviceId: offering.serviceId,
+    techId: offering.techId,
+    name: offering.service.name,
+    description: offering.service.description,
+    price: offering.price,
+    durationMinutes: offering.durationMinutes,
+    isActive: true,
+  };
+}
+
 export function toPublicDesign(
   image: PortfolioImageWithService,
 ): PublicPortfolioDesign {
-  const offering = image.technicianService;
   return {
     id: image.id,
     techId: image.techId,
     key: image.key,
     url: image.url,
     createdAt: image.createdAt.toISOString(),
-    service: offering
-      ? {
-          id: offering.id,
-          serviceId: offering.serviceId,
-          techId: offering.techId,
-          name: offering.service.name,
-          description: offering.service.description,
-          price: offering.price,
-          durationMinutes: offering.durationMinutes,
-          isActive: offering.isActive,
-        }
-      : null,
+    service: activeOffering(image.technicianService),
   };
 }

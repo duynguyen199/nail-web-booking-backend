@@ -1,17 +1,12 @@
 import { execFileSync } from 'child_process';
 import { readdirSync } from 'fs';
 import { join } from 'path';
+import {
+  dropDisposableDatabase,
+  recreateDisposableDatabase,
+} from 'src/testing/isolated-database';
 
-const adminUrl =
-  process.env.DATABASE_URL ??
-  'postgresql://postgres:postgres@127.0.0.1:5432/postgres';
-const databaseName = 'nail_portfolio_migrate';
-
-function databaseUrl(name: string): string {
-  const url = new URL(adminUrl);
-  url.pathname = `/${name}`;
-  return url.toString();
-}
+const databaseName = 'nail_test_portfolio_migrate';
 
 function psql(connectionString: string, sql: string): string {
   return execFileSync(
@@ -30,15 +25,10 @@ function psqlFile(connectionString: string, file: string): void {
 }
 
 describe('technician service migration', () => {
-  const migratedUrl = databaseUrl(databaseName);
+  let migratedUrl = '';
 
   beforeAll(() => {
-    psql(
-      adminUrl,
-      `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '${databaseName}' AND pid <> pg_backend_pid()`,
-    );
-    psql(adminUrl, `DROP DATABASE IF EXISTS "${databaseName}"`);
-    psql(adminUrl, `CREATE DATABASE "${databaseName}"`);
+    migratedUrl = recreateDisposableDatabase(databaseName);
 
     const migrationsDir = join(process.cwd(), 'prisma/migrations');
     const latest = '20261215160000_technician_service_prices';
@@ -73,11 +63,7 @@ describe('technician service migration', () => {
   });
 
   afterAll(() => {
-    psql(
-      adminUrl,
-      `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '${databaseName}' AND pid <> pg_backend_pid()`,
-    );
-    psql(adminUrl, `DROP DATABASE IF EXISTS "${databaseName}"`);
+    dropDisposableDatabase(databaseName);
   });
 
   it('keeps existing catalog prices and leaves current photos unpriced', () => {

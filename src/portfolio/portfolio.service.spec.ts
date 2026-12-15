@@ -78,6 +78,40 @@ describe('PortfolioService public designs', () => {
     expect(designs[2].service).toBeNull();
   });
 
+  it('returns service null when the technician service is inactive', async () => {
+    prisma.portfolioImage.findMany.mockResolvedValue([
+      designRow('design-gel', {
+        id: 'offer-gel',
+        price: 85,
+        durationMinutes: 75,
+        catalogPrice: 40,
+        name: 'Gel manicure',
+        offeringActive: false,
+      }),
+    ]);
+
+    const designs = await service.getPortfolioByTechId('tech-a');
+
+    expect(designs[0].service).toBeNull();
+  });
+
+  it('returns service null when the catalog service is inactive', async () => {
+    prisma.portfolioImage.findMany.mockResolvedValue([
+      designRow('design-gel', {
+        id: 'offer-gel',
+        price: 85,
+        durationMinutes: 75,
+        catalogPrice: 40,
+        name: 'Gel manicure',
+        catalogActive: false,
+      }),
+    ]);
+
+    const designs = await service.getPortfolioByTechId('tech-a');
+
+    expect(designs[0].service).toBeNull();
+  });
+
   it('rejects a service that belongs to a different technician', async () => {
     prisma.portfolioImage.findUnique.mockResolvedValue({
       id: 'design-gel',
@@ -151,6 +185,8 @@ function designRow(
     durationMinutes: number;
     catalogPrice: number;
     name: string;
+    offeringActive?: boolean;
+    catalogActive?: boolean;
   },
 ) {
   return {
@@ -165,11 +201,11 @@ function designRow(
       techId: 'tech-a',
       price: offering.price,
       durationMinutes: offering.durationMinutes,
-      isActive: true,
+      isActive: offering.offeringActive ?? true,
       service: {
         name: offering.name,
         description: `${offering.name} description`,
-        isActive: true,
+        isActive: offering.catalogActive ?? true,
         price: offering.catalogPrice,
       },
     },
