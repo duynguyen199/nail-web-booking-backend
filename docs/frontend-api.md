@@ -26,7 +26,7 @@ Roles are `CLIENT`, `NAIL_TECH`, and `ADMIN`. A technician is bookable only when
 
 `techId` stored on appointments, availability, prices, and designs is the technician user id. Requests may send a profile id. Responses return the user id.
 
-`GET /slots?techId&serviceId&date&portfolioImageId` is public. `date` is the technician local `YYYY-MM-DD`. The response includes `price`, `durationMinutes`, `currency`, `bufferMinutes`, `timeZone`, `closed` (`holiday`, `vacation`, or null), and `availableSlots` of `{ "startAt", "endAt" }`. A slot that ends exactly at closing is included.
+`GET /slots?techId&serviceId&date&portfolioImageId` is public. `date` is the technician local `YYYY-MM-DD`. The response includes `price`, `durationMinutes`, `currency`, `bufferMinutes`, `timeZone`, `closed` (`holiday`, `vacation`, or null), and `availableSlots` of `{ "startAt", "endAt" }`. Starts fall on `BOOKING_INCREMENT_MINUTES` (default 15) and on the instant a reserved cleaning period ends. A slot that ends exactly at closing is included. An existing appointment keeps the `bufferMinutes` stored on that appointment, even if the technician later changes the default.
 
 `POST /appointment` requires a client or administrator token.
 

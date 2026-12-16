@@ -4,6 +4,7 @@ export type SchedulingPolicy = {
   rescheduleLimit: number;
   checkInEarlyMinutes: number;
   noShowAfterMinutes: number;
+  bookingIncrementMinutes: number;
   currency: string;
 };
 
@@ -61,6 +62,13 @@ export function readSchedulingPolicy(
       0,
       24 * 60,
       'LATE_THRESHOLD_MIN',
+    ),
+    bookingIncrementMinutes: readInteger(
+      env.BOOKING_INCREMENT_MINUTES,
+      15,
+      1,
+      24 * 60,
+      'BOOKING_INCREMENT_MINUTES',
     ),
     currency: (env.DEFAULT_CURRENCY ?? 'USD').trim() || 'USD',
   };

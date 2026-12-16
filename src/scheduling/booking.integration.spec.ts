@@ -692,6 +692,182 @@ describe('booking reliability', () => {
       },
     });
   });
+
+  it('offers 10:00-11:00 after a 09:00-09:45 appointment and a 15-minute cleaning buffer', async () => {
+    const prisma = app.get(PrismaService);
+    await prisma.nailTechProfile.update({
+      where: { userId: TECH_ID },
+      data: {
+        bufferMinutes: 15,
+        workingHours: { start: '09:00', end: '11:00' },
+      },
+    });
+    await prisma.appointment.create({
+      data: {
+        id: '99999999-9999-4999-8999-999999999991',
+        clientId: CLIENT_ID,
+        techId: TECH_ID,
+        serviceId: SERVICE_ID,
+        serviceName: 'Gel manicure',
+        price: 85,
+        durationMinutes: 45,
+        currency: 'USD',
+        bufferMinutes: 15,
+        startAt: new Date('2026-12-23T09:00:00.000Z'),
+        endAt: new Date('2026-12-23T09:45:00.000Z'),
+        status: 'CONFIRMED',
+      },
+    });
+
+    const slots = await request(server()).get('/slots').query({
+      techId: TECH_ID,
+      serviceId: SERVICE_ID,
+      date: '2026-12-23',
+    });
+    expect(slots.status).toBe(200);
+    expect(startsOf(slots)).toContain('2026-12-23T10:00:00.000Z');
+    const offered = (
+      payload(slots).availableSlots as { startAt: string; endAt: string }[]
+    ).find((slot) => slot.startAt === '2026-12-23T10:00:00.000Z');
+    expect(offered?.endAt).toBe('2026-12-23T11:00:00.000Z');
+
+    const booked = await book('2026-12-23T10:00:00.000Z');
+    expect(booked.status).toBe(201);
+    expect(payload(booked).endAt).toBe('2026-12-23T11:00:00.000Z');
+  });
+
+  it('rejects 09:45 when an earlier appointment still holds a 15-minute cleaning buffer', async () => {
+    const prisma = app.get(PrismaService);
+    await prisma.nailTechProfile.update({
+      where: { userId: TECH_ID },
+      data: {
+        bufferMinutes: 0,
+        workingHours: { start: '09:00', end: '17:00' },
+      },
+    });
+    await prisma.appointment.create({
+      data: {
+        id: '99999999-9999-4999-8999-999999999992',
+        clientId: CLIENT_ID,
+        techId: TECH_ID,
+        serviceId: SERVICE_ID,
+        serviceName: 'Gel manicure',
+        price: 85,
+        durationMinutes: 45,
+        currency: 'USD',
+        bufferMinutes: 15,
+        startAt: new Date('2026-12-31T09:00:00.000Z'),
+        endAt: new Date('2026-12-31T09:45:00.000Z'),
+        status: 'CONFIRMED',
+      },
+    });
+
+    const slots = await request(server()).get('/slots').query({
+      techId: TECH_ID,
+      serviceId: SERVICE_ID,
+      date: '2026-12-31',
+    });
+    expect(startsOf(slots)).not.toContain('2026-12-31T09:45:00.000Z');
+    const rejected = await book('2026-12-31T09:45:00.000Z');
+    expect(rejected.status).toBe(409);
+  });
+
+  it('offers 10:05 when the reserved cleaning period ends off the 15-minute grid', async () => {
+    const prisma = app.get(PrismaService);
+    await prisma.nailTechProfile.update({
+      where: { userId: TECH_ID },
+      data: {
+        bufferMinutes: 15,
+        workingHours: { start: '09:00', end: '12:00' },
+      },
+    });
+    await prisma.appointment.create({
+      data: {
+        id: '99999999-9999-4999-8999-999999999993',
+        clientId: CLIENT_ID,
+        techId: TECH_ID,
+        serviceId: SERVICE_ID,
+        serviceName: 'Gel manicure',
+        price: 85,
+        durationMinutes: 50,
+        currency: 'USD',
+        bufferMinutes: 15,
+        startAt: new Date('2027-01-07T09:00:00.000Z'),
+        endAt: new Date('2027-01-07T09:50:00.000Z'),
+        status: 'CONFIRMED',
+      },
+    });
+    const slots = await request(server()).get('/slots').query({
+      techId: TECH_ID,
+      serviceId: SERVICE_ID,
+      date: '2027-01-07',
+    });
+    expect(startsOf(slots)).toContain('2027-01-07T10:05:00.000Z');
+    const booked = await book('2027-01-07T10:05:00.000Z');
+    expect(booked.status).toBe(201);
+  });
+
+  it('rejects a booking whose cleaning time runs into the next appointment', async () => {
+    const prisma = app.get(PrismaService);
+    await prisma.nailTechProfile.update({
+      where: { userId: TECH_ID },
+      data: {
+        bufferMinutes: 15,
+        workingHours: { start: '09:00', end: '17:00' },
+      },
+    });
+    await prisma.appointment.create({
+      data: {
+        id: '99999999-9999-4999-8999-999999999994',
+        clientId: CLIENT_ID,
+        techId: TECH_ID,
+        serviceId: SERVICE_ID,
+        serviceName: 'Gel manicure',
+        price: 85,
+        durationMinutes: 60,
+        currency: 'USD',
+        bufferMinutes: 0,
+        startAt: new Date('2027-01-06T11:00:00.000Z'),
+        endAt: new Date('2027-01-06T12:00:00.000Z'),
+        status: 'CONFIRMED',
+      },
+    });
+    const rejected = await book('2027-01-06T10:00:00.000Z');
+    expect(rejected.status).toBe(409);
+    const clear = await book('2027-01-06T09:00:00.000Z');
+    expect(clear.status).toBe(201);
+  });
+
+  it('keeps a cleaning buffer that crosses midnight', async () => {
+    const prisma = app.get(PrismaService);
+    await prisma.nailTechProfile.update({
+      where: { userId: TECH_ID },
+      data: {
+        bufferMinutes: 0,
+        workingHours: { start: '00:00', end: '04:00' },
+      },
+    });
+    await prisma.appointment.create({
+      data: {
+        id: '99999999-9999-4999-8999-999999999995',
+        clientId: CLIENT_ID,
+        techId: TECH_ID,
+        serviceId: SERVICE_ID,
+        serviceName: 'Gel manicure',
+        price: 85,
+        durationMinutes: 15,
+        currency: 'USD',
+        bufferMinutes: 20,
+        startAt: new Date('2027-01-01T23:40:00.000Z'),
+        endAt: new Date('2027-01-01T23:55:00.000Z'),
+        status: 'CONFIRMED',
+      },
+    });
+    const rejected = await book('2027-01-02T00:05:00.000Z');
+    expect(rejected.status).toBe(409);
+    const after = await book('2027-01-02T00:15:00.000Z');
+    expect(after.status).toBe(201);
+  });
 });
 
 function job(appointmentId: string, startAt: string) {

@@ -113,13 +113,21 @@ export class ScheduleService {
       portfolioImageId,
     );
     const localDate = this.localDate(date, quote.timeZone);
-    const plan = await this.dayPlan(this.prisma, quote.techUserId, localDate);
+    const plan = await this.dayPlan(
+      this.prisma,
+      quote.techUserId,
+      localDate,
+      quote.bufferMinutes,
+    );
     const open = plan.closure ? [] : plan.open;
+    const increment = readSchedulingPolicy().bookingIncrementMinutes;
     const slots = slotsInside(
       open,
       quote.durationMinutes,
       quote.bufferMinutes,
       now,
+      increment,
+      plan.openings,
     )
       .filter(
         (slot) => zonedParts(slot.start, quote.timeZone).date === localDate,
@@ -133,6 +141,7 @@ export class ScheduleService {
               appointment.startAt,
               appointment.endAt,
               quote.bufferMinutes,
+              appointment.bufferMinutes,
             ),
           ),
       );
@@ -172,7 +181,12 @@ export class ScheduleService {
   ): Promise<void> {
     const tech = await this.requireBookableTechnician(db, input.techUserId);
     const localDate = zonedParts(input.start, tech.timeZone).date;
-    const plan = await this.dayPlan(db, input.techUserId, localDate);
+    const plan = await this.dayPlan(
+      db,
+      input.techUserId,
+      localDate,
+      input.bufferMinutes,
+    );
     if (plan.closure) {
       throw new BadRequestException(
         'The technician is not available on this date',
@@ -195,6 +209,7 @@ export class ScheduleService {
           appointment.startAt,
           appointment.endAt,
           input.bufferMinutes,
+          appointment.bufferMinutes,
         ),
     );
     if (conflict) {
@@ -238,7 +253,12 @@ export class ScheduleService {
     return { profile, timeZone, schedule };
   }
 
-  private async dayPlan(db: BookingDb, techUserId: string, localDate: string) {
+  private async dayPlan(
+    db: BookingDb,
+    techUserId: string,
+    localDate: string,
+    proposedBufferMinutes: number,
+  ) {
     const tech = await this.requireBookableTechnician(db, techUserId);
     const bounds = localDayBounds(localDate, tech.timeZone);
     const closure = closureOn(tech.schedule, localDate);
@@ -266,16 +286,54 @@ export class ScheduleService {
       unionIntervals([...weekly, ...extra]),
       blocks,
     ).filter((interval) => interval.end.getTime() > interval.start.getTime());
-    const bufferMs = tech.profile.bufferMinutes * 60_000;
-    const appointments = await db.appointment.findMany({
-      where: {
-        techId: techUserId,
-        status: { in: blockingStatuses() },
-        startAt: { lt: new Date(queryEnd.getTime() + bufferMs) },
-        endAt: { gt: new Date(queryStart.getTime() - bufferMs) },
-      },
-      select: { id: true, startAt: true, endAt: true },
-    });
-    return { open, appointments, closure };
+    const coverageStart = open.reduce(
+      (earliest, interval) =>
+        interval.start.getTime() < earliest.getTime()
+          ? interval.start
+          : earliest,
+      bounds.start,
+    );
+    const coverageEnd = open.reduce(
+      (latest, interval) =>
+        interval.end.getTime() > latest.getTime() ? interval.end : latest,
+      bounds.end,
+    );
+    const proposedBufferMs = Math.max(0, proposedBufferMinutes) * 60_000;
+    const statuses = blockingStatuses();
+    const booked = await db.$queryRaw<AppointmentSpan[]>`
+      SELECT id, "startAt", "endAt", "bufferMinutes"
+      FROM "Appointment"
+      WHERE "techId" = ${techUserId}
+        AND "status"::text IN (${Prisma.join(statuses)})
+        AND "startAt" < ${new Date(coverageEnd.getTime() + proposedBufferMs)}
+        AND "endAt" + ("bufferMinutes" * INTERVAL '1 minute') > ${coverageStart}
+    `;
+    const appointments = booked.map((row) => ({
+      id: row.id,
+      startAt: asDate(row.startAt),
+      endAt: asDate(row.endAt),
+      bufferMinutes: Number(row.bufferMinutes),
+    }));
+    const reserved = appointments.map((appointment) => ({
+      start: appointment.startAt,
+      end: new Date(
+        appointment.endAt.getTime() + appointment.bufferMinutes * 60_000,
+      ),
+    }));
+    const openings = subtractIntervals(open, reserved)
+      .filter((interval) => interval.end.getTime() > interval.start.getTime())
+      .map((interval) => interval.start);
+    return { open, appointments, openings, closure };
   }
+}
+
+type AppointmentSpan = {
+  id: string;
+  startAt: Date | string;
+  endAt: Date | string;
+  bufferMinutes: number | string;
+};
+
+function asDate(value: Date | string): Date {
+  return value instanceof Date ? value : new Date(value);
 }

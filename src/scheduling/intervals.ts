@@ -9,11 +9,13 @@ export function rangesConflict(
   otherStart: Date,
   otherEnd: Date,
   bufferMinutes: number,
+  reservedBufferMinutes = bufferMinutes,
 ): boolean {
-  const bufferMs = bufferMinutes * 60_000;
+  const proposedBufferMs = bufferMinutes * 60_000;
+  const reservedBufferMs = reservedBufferMinutes * 60_000;
   return (
-    start.getTime() < otherEnd.getTime() + bufferMs &&
-    otherStart.getTime() < end.getTime() + bufferMs
+    start.getTime() < otherEnd.getTime() + reservedBufferMs &&
+    otherStart.getTime() < end.getTime() + proposedBufferMs
   );
 }
 
@@ -67,22 +69,36 @@ export function slotsInside(
   durationMinutes: number,
   bufferMinutes: number,
   now: Date,
+  incrementMinutes = 15,
+  openings: Date[] = [],
 ): Interval[] {
-  if (durationMinutes < 1 || bufferMinutes < 0) return [];
+  if (durationMinutes < 1 || bufferMinutes < 0 || incrementMinutes < 1) {
+    return [];
+  }
   const durationMs = durationMinutes * 60_000;
-  const stepMs = (durationMinutes + bufferMinutes) * 60_000;
+  const stepMs = incrementMinutes * 60_000;
+  const seen = new Set<number>();
   const slots: Interval[] = [];
-  for (const window of windows) {
-    let cursor = window.start.getTime();
-    const limit = window.end.getTime();
+  const push = (cursor: number) => {
+    if (seen.has(cursor) || cursor < now.getTime()) return;
+    seen.add(cursor);
+    slots.push({ start: new Date(cursor), end: new Date(cursor + durationMs) });
+  };
+  const walk = (origin: number, limit: number) => {
+    let cursor = origin;
     while (cursor + durationMs <= limit) {
-      const start = new Date(cursor);
-      const end = new Date(cursor + durationMs);
-      if (start.getTime() >= now.getTime()) {
-        slots.push({ start, end });
-      }
+      push(cursor);
       cursor += stepMs;
     }
+  };
+  for (const window of windows) {
+    const limit = window.end.getTime();
+    walk(window.start.getTime(), limit);
+    for (const opening of openings) {
+      const at = opening.getTime();
+      if (at >= window.start.getTime() && at < limit) walk(at, limit);
+    }
   }
+  slots.sort((left, right) => left.start.getTime() - right.start.getTime());
   return slots;
 }
