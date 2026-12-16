@@ -62,6 +62,8 @@ jobs:
           cache: pnpm
       - name: Install dependencies from the lockfile
         run: pnpm install --frozen-lockfile
+      - name: Check patched dependencies
+        run: node scripts/check-dependency-patches.mjs
       - name: Generate the Prisma client
         run: pnpm exec prisma generate
       - name: Apply database migrations
@@ -73,6 +75,6 @@ jobs:
       - name: Production build
         run: pnpm run build
       - name: Unit and integration tests
-        run: pnpm exec jest --runInBand --forceExit
+        run: pnpm exec jest --runInBand
       - name: End-to-end tests
         run: pnpm run test:e2e

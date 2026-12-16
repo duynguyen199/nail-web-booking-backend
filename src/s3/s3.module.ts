@@ -1,29 +1,36 @@
-import { Module } from '@nestjs/common';
+import { Injectable, Module, OnModuleDestroy } from '@nestjs/common';
 import { S3Client } from '@aws-sdk/client-s3';
 
 export const S3_CLIENT = 'S3_CLIENT';
 
+@Injectable()
+export class S3ClientLifecycle implements OnModuleDestroy {
+  readonly client = new S3Client({
+    region: process.env.S3_REGION || 'us-east-1',
+    endpoint: process.env.S3_ENDPOINT,
+    forcePathStyle:
+      String(process.env.S3_FORCE_PATH_STYLE ?? 'true') === 'true',
+    credentials: {
+      accessKeyId: process.env.S3_ACCESS_KEY ?? '',
+      secretAccessKey: process.env.S3_SECRET_KEY ?? '',
+    },
+    // WHEN_REQUIRED keeps uploads compatible with MinIO and local S3 servers.
+    requestChecksumCalculation: 'WHEN_REQUIRED',
+    responseChecksumValidation: 'WHEN_REQUIRED',
+  });
+
+  onModuleDestroy(): void {
+    this.client.destroy();
+  }
+}
+
 @Module({
   providers: [
+    S3ClientLifecycle,
     {
       provide: S3_CLIENT,
-      useFactory: () => {
-        const endpoint = process.env.S3_ENDPOINT!;
-        const region = process.env.S3_REGION || 'us-east-1';
-        const accessKeyId = process.env.S3_ACCESS_KEY!;
-        const secretAccessKey = process.env.S3_SECRET_KEY!;
-        const forcePathStyle =
-          String(process.env.S3_FORCE_PATH_STYLE ?? 'true') === 'true';
-        return new S3Client({
-          region,
-          endpoint,
-          forcePathStyle, // quan trọng cho MinIO
-          credentials: { accessKeyId, secretAccessKey },
-          // WHEN_REQUIRED keeps uploads compatible with MinIO and local S3 servers.
-          requestChecksumCalculation: 'WHEN_REQUIRED',
-          responseChecksumValidation: 'WHEN_REQUIRED',
-        });
-      },
+      useFactory: (lifecycle: S3ClientLifecycle) => lifecycle.client,
+      inject: [S3ClientLifecycle],
     },
   ],
   exports: [S3_CLIENT],

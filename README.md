@@ -15,7 +15,9 @@ Install dependencies from the lockfile:
 pnpm install --frozen-lockfile
 ```
 
-`pnpm-lock.yaml` is the only lockfile. Do not add `package-lock.json`, `yarn.lock`, or a second pnpm lockfile. The Prisma client is generated into `generated/prisma` and is not committed.
+`pnpm-lock.yaml` is the only lockfile. Do not add `package-lock.json`, `yarn.lock`, or a second pnpm lockfile. The Prisma client is generated into `generated/prisma` and is not committed. Production output is `dist`. The old `dist 2` compile is not used.
+
+`package.json` overrides keep `cross-spawn` at 7.1.1, `fast-xml-parser` 5.x at 5.12.1, `handlebars` at 4.7.10, and `proxy-addr` at 2.0.8. `s3rver` still depends on `fast-xml-parser` 3.x because its XML API is not compatible with the patched 5.x release. `node scripts/check-dependency-patches.mjs` fails if those patched versions regress.
 
 ## Configuration
 
@@ -41,7 +43,7 @@ The API listens on `PORT` (default 3001). Outside production, Swagger is at `/ap
 pnpm exec eslint "{src,apps,libs,test}/**/*.ts"
 pnpm exec tsc --noEmit --incremental false
 pnpm run build
-pnpm exec jest --runInBand --forceExit
+pnpm exec jest --runInBand
 pnpm run test:e2e
 ```
 
