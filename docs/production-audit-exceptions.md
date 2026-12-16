@@ -15,21 +15,22 @@ Each exception must include:
 - `approvalStatus`: `pending` or `approved`. Only `approved` can suppress the advisory. Adding a record does not approve it.
 - `expiresOn`: the UTC calendar date on which the exception expires. CI rejects it on that date and after.
 
-`deepmerge-ts` is pending. Prisma 6.19.3 is the last Prisma 6 release, and `@prisma/config@6.19.3` pins `deepmerge-ts` 7.1.5. The patched release is 8.0.2, which Prisma 7.10.1 uses. Prisma 7 is not a compatible upgrade for this NestJS application: the client is ESM-only, `prisma-client-js` is being removed, the database URL moves to `prisma.config.ts`, and `PrismaClient` requires a driver adapter. The repository owner has to approve this exception or accept a Prisma 7 migration. This file does not approve it.
+There is no production exception in effect. `GHSA-ggr8-5vv4-36mx` affected `deepmerge-ts` 7.1.5 through `.>@prisma/client>prisma>@prisma/config>deepmerge-ts`. Prisma 6.19.3 is still the Prisma release this API uses, and `@prisma/config@6.19.3` declares `deepmerge-ts` 7.1.5. The published fix starts at `deepmerge-ts` 8.0.0. The lockfile override `deepmerge-ts@>=7.0.0 <8.0.0` installs 8.0.2. `@prisma/config` only imports the named `deepmerge` function and uses it to merge plain configuration objects. That export and that call shape are still present in 8.0.2. The 8.0 breaking changes are Map merging, renamed custom-merge types, and a `deepmergeInto` mutation fix. Prisma config objects are plain records, so those changes do not apply here.
+
+Prisma 7 was reviewed and not adopted. `@prisma/config@7.10.1` is the first 7.x config release that depends on `deepmerge-ts` 8.0.2; 7.10.0 still pins 7.1.5. Moving this application to Prisma 7 would be a breaking migration:
+
+- `@prisma/client` 7 is ESM-only. This NestJS build imports the generated client from CommonJS TypeScript.
+- The `prisma-client-js` generator is being removed in favor of `prisma-client`.
+- The datasource URL moves out of `schema.prisma` into `prisma.config.ts`.
+- `PrismaClient` requires a driver adapter such as `@prisma/adapter-pg`.
+- The Prisma 7 CLI no longer loads `.env` by itself.
+- The Prisma 7 CLI depends on `mysql2`, which this PostgreSQL API removed.
+- The `prisma` CLI `latest` tag is `8.0.0-rc.43`, and `@prisma/client` `latest` is 7.10.1. Neither is a same-major upgrade from 6.19.3.
+
+The override removes the production finding, so this file does not approve an exception for it.
 
 ```json
 {
-  "exceptions": [
-    {
-      "advisoryId": "GHSA-ggr8-5vv4-36mx",
-      "package": "deepmerge-ts",
-      "installedVersion": "7.1.5",
-      "dependencyPath": ".>@prisma/client>prisma>@prisma/config>deepmerge-ts",
-      "justification": "Prisma 6.19.3 is the last Prisma 6 release and pins deepmerge-ts 7.1.5. The published fix is deepmerge-ts 8.0.2, used by Prisma 7.10.1. Prisma 7 changes the module format, generator, configuration file, and PrismaClient constructor, so it is not a compatible upgrade.",
-      "owner": "repository owner",
-      "approvalStatus": "pending",
-      "expiresOn": "2027-03-15"
-    }
-  ]
+  "exceptions": []
 }
 ```

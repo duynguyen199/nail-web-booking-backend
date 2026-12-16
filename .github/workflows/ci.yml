@@ -7,6 +7,22 @@ on:
       - app_init
 
 jobs:
+  dependency-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.34.10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Install dependencies from the lockfile
+        run: pnpm install --frozen-lockfile
+      - name: Check patched dependencies
+        run: node scripts/check-dependency-patches.mjs
+
   verify:
     runs-on: ubuntu-latest
     services:
@@ -62,8 +78,6 @@ jobs:
           cache: pnpm
       - name: Install dependencies from the lockfile
         run: pnpm install --frozen-lockfile
-      - name: Check patched dependencies
-        run: node scripts/check-dependency-patches.mjs
       - name: Generate the Prisma client
         run: pnpm exec prisma generate
       - name: Apply database migrations
