@@ -10,7 +10,7 @@ Use the connection string from the secret store. Do not print it.
 DATABASE_URL="postgresql://…" scripts/postgres-backup.sh /var/backups/nail-booking.dump
 ```
 
-Take a backup before every production migration. Keep the dump outside the application host. The custom format from `pg_dump` includes historical appointments and `AdminAuditLog` rows.
+Take a backup before every production migration. Keep the dump outside the application host. The custom format from `pg_dump` includes historical appointments and `AdminAuditLog` rows. Restore strips `SET transaction_timeout`, which newer client tools emit and PostgreSQL 16 does not accept.
 
 ## Restore
 

@@ -44,12 +44,13 @@ describe('postgres backup and restore', () => {
 
     const directory = mkdtempSync(join(tmpdir(), 'nail-backup-'));
     const dump = join(directory, 'nail.dump');
+    let targetUrl = '';
     try {
       execFileSync('bash', ['scripts/postgres-backup.sh', dump], {
         env: { ...process.env, DATABASE_URL: sourceUrl },
         stdio: 'inherit',
       });
-      const targetUrl = recreateDisposableDatabase(targetName);
+      targetUrl = recreateDisposableDatabase(targetName);
       execFileSync(
         'psql',
         [
@@ -80,6 +81,19 @@ describe('postgres backup and restore', () => {
       expect(restored).toBe('1|ACCOUNT_REACTIVATED');
     } finally {
       rmSync(directory, { recursive: true, force: true });
+      if (targetUrl) {
+        execFileSync(
+          'psql',
+          [
+            targetUrl,
+            '-v',
+            'ON_ERROR_STOP=1',
+            '-c',
+            'CREATE SCHEMA IF NOT EXISTS nail_test; CREATE TABLE IF NOT EXISTS nail_test.marker (id integer PRIMARY KEY); INSERT INTO nail_test.marker (id) VALUES (1) ON CONFLICT DO NOTHING',
+          ],
+          { stdio: 'inherit' },
+        );
+      }
     }
   });
 });

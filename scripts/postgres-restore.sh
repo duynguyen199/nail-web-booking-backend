@@ -18,4 +18,7 @@ if [[ ! -f "$1" ]]; then
   exit 1
 fi
 
-pg_restore --no-owner --exit-on-error --dbname "$DATABASE_URL" "$1"
+# Newer pg_restore clients emit SET transaction_timeout, which PostgreSQL 16 rejects.
+pg_restore --no-owner --file=- "$1" \
+  | sed -E '/^[[:space:]]*SET[[:space:]]+transaction_timeout[[:space:]]*=/d' \
+  | psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f -
