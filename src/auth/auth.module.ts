@@ -7,6 +7,7 @@ import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 import { JwtStrategy } from './jwt.strategy';
 import { MailService } from './mail.service';
+import { RequestRateLimiter } from './rate-limit';
 import { RolesGuard } from './roles.guard';
 
 @Module({
@@ -23,7 +24,13 @@ import { RolesGuard } from './roles.guard';
       },
     }),
   ],
-  providers: [AuthService, JwtStrategy, RolesGuard, MailService],
+  providers: [
+    AuthService,
+    JwtStrategy,
+    RolesGuard,
+    MailService,
+    RequestRateLimiter,
+  ],
   controllers: [AuthController],
   exports: [JwtStrategy, PassportModule, RolesGuard, JwtModule],
 })

@@ -50,6 +50,9 @@ export class RolesGuard implements CanActivate {
 
     try {
       const payload = this.jwtService.verify<JwtPayload>(token);
+      if (payload.purpose && payload.purpose !== 'access') {
+        throw new UnauthorizedException('Invalid token');
+      }
       const user = await this.db.user.findUnique({
         where: { id: payload.sub },
       });

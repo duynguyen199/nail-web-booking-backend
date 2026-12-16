@@ -1,0 +1,78 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - app_init
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        # Official PostgreSQL 16 includes btree_gist. The booking migration creates it.
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: nail_booking
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d nail_booking"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/nail_booking
+      REDIS_URL: redis://127.0.0.1:6379
+      JWT_SECRET: ci-test-secret-value
+      JWT_ACCESS_TTL_SECONDS: "900"
+      JWT_REFRESH_TTL_DAYS: "30"
+      ADMIN_PROVISION_KEY: ci-provision-key
+      ADMIN_MFA_REQUIRED: "false"
+      APP_PUBLIC_URL: http://localhost:5173
+      ALLOWED_ORIGINS: http://localhost:5173
+      DEFAULT_CURRENCY: USD
+      S3_ENDPOINT: http://127.0.0.1:9000
+      S3_REGION: us-east-1
+      S3_ACCESS_KEY: ci-access-key
+      S3_SECRET_KEY: ci-secret-key
+      S3_BUCKET: nail-public
+      S3_PRIVATE_BUCKET: nail-private
+      S3_FORCE_PATH_STYLE: "true"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Install dependencies from the lockfile
+        run: pnpm install --frozen-lockfile
+      - name: Generate the Prisma client
+        run: pnpm exec prisma generate
+      - name: Apply database migrations
+        run: pnpm exec prisma migrate deploy
+      - name: Lint
+        run: pnpm exec eslint "{src,apps,libs,test}/**/*.ts"
+      - name: Typecheck
+        run: pnpm exec tsc --noEmit --incremental false
+      - name: Production build
+        run: pnpm run build
+      - name: Unit and integration tests
+        run: pnpm exec jest --runInBand --forceExit
+      - name: End-to-end tests
+        run: pnpm run test:e2e

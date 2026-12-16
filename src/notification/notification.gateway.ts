@@ -3,19 +3,27 @@ import {
   WebSocketServer,
   OnGatewayConnection,
 } from '@nestjs/websockets';
-import { Server, Socket } from 'socket.io';
+import { Server } from 'socket.io';
 import { OnEvent } from '@nestjs/event-emitter';
 import { Notification } from 'generated/prisma';
 
+function socketOrigins(): string[] | false {
+  const origins = (process.env.ALLOWED_ORIGINS ?? '')
+    .split(',')
+    .map((item) => item.trim())
+    .filter((item) => item.length > 0 && item !== '*');
+  return origins.length > 0 ? origins : false;
+}
+
 @WebSocketGateway({
-  cors: { origin: '*' },
+  cors: { origin: socketOrigins() },
 })
 export class NotificationGateway implements OnGatewayConnection {
   @WebSocketServer()
   server: Server;
 
-  handleConnection(client: Socket) {
-    console.log('🔗 Client connected:', client.id);
+  handleConnection() {
+    return undefined;
   }
 
   // 🔥 Auto-listens when service emits 'notification.created'

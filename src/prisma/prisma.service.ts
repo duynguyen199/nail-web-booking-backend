@@ -8,7 +8,7 @@ export class PrismaService
 {
   constructor() {
     super();
-    console.log('Prisma Client initialized at', new Date().toISOString());
+    // Connection details stay in the environment, not in process output.
   }
 
   async onModuleInit() {

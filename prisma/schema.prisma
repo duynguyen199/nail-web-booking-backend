@@ -19,6 +19,8 @@ model User {
   emailVerifiedAt  DateTime?
   accountStatus    AccountStatus             @default(ACTIVE)
   technicianStatus TechnicianApprovalStatus?
+  mfaEnabled       Boolean                   @default(false)
+  mfaSecret        String?
   createdAt        DateTime                  @default(now())
 
   refreshSessions    RefreshSession[]

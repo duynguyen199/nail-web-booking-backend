@@ -868,6 +868,28 @@ describe('booking reliability', () => {
     const after = await book('2027-01-02T00:15:00.000Z');
     expect(after.status).toBe(201);
   });
+
+  it('keeps appointment changes with the assigned technician', async () => {
+    await app.get(PrismaService).nailTechProfile.update({
+      where: { userId: TECH_ID },
+      data: {
+        bufferMinutes: 0,
+        workingHours: { start: '09:00', end: '17:00' },
+      },
+    });
+    const created = await book('2026-12-18T10:00:00.000Z');
+    expect(created.status).toBe(201);
+    const id = idOf(created);
+    await request(server())
+      .patch(`/appointment/${id}/confirm`)
+      .set('Authorization', `Bearer ${clientToken}`)
+      .expect(403);
+    await request(server())
+      .patch(`/appointment/${id}/confirm`)
+      .set('Authorization', `Bearer ${techToken}`)
+      .expect(200);
+    await request(server()).get('/appointment').expect(401);
+  });
 });
 
 function job(appointmentId: string, startAt: string) {

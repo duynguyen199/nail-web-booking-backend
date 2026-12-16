@@ -469,6 +469,7 @@ function user(
     emailVerifiedAt: new Date('2024-01-02T03:04:05.000Z'),
     accountStatus: 'ACTIVE',
     technicianStatus,
+    mfaEnabled: false,
     createdAt: new Date('2024-01-02T03:04:05.000Z'),
   };
 }

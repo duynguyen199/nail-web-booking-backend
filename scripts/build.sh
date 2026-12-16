@@ -1,9 +1,10 @@
 #!/bin/bash
+set -euo pipefail
 
-# Build the project
-npx nest build
+cd "$(dirname "$0")/.."
 
-# Copy Prisma client to dist
+pnpm exec nest build
+mkdir -p dist
 cp -r prisma dist/
 
 echo "Build completed successfully!"

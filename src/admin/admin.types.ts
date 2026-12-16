@@ -32,6 +32,7 @@ export interface AdminUser {
   emailVerifiedAt: Date | null;
   accountStatus: AccountStatusName;
   technicianStatus: TechnicianStatusName | null;
+  mfaEnabled: boolean;
   createdAt: Date;
 }
 

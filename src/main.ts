@@ -2,6 +2,8 @@ import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { ValidationPipe } from '@nestjs/common';
+import { configureHttpSecurity, swaggerEnabled } from './config/http-security';
+import { publicErrorText } from './config/redact';
 import { readRuntimeConfig } from './config/runtime-config';
 
 import * as dotenv from 'dotenv';
@@ -9,6 +11,7 @@ dotenv.config();
 async function bootstrap() {
   const runtime = readRuntimeConfig();
   const app = await NestFactory.create(AppModule);
+  configureHttpSecurity(app);
   app.enableCors({
     origin: runtime.allowedOrigins,
     credentials: true,
@@ -24,7 +27,7 @@ async function bootstrap() {
     }),
   );
 
-  if (process.env.NODE_ENV !== 'production') {
+  if (swaggerEnabled()) {
     const config = new DocumentBuilder()
       .setTitle('Nail Booking API')
       .setDescription(
@@ -52,6 +55,6 @@ async function bootstrap() {
 }
 
 bootstrap().catch((error: unknown) => {
-  console.error(error);
+  console.error(publicErrorText(error));
   process.exit(1);
 });

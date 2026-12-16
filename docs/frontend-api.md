@@ -13,12 +13,13 @@ The API base URL is the server origin. Send JSON unless an endpoint says `multip
 | 403 | The signed-in role cannot perform the action, or the account is inactive or unverified. |
 | 404 | The user, design, appointment, image, or report does not exist. |
 | 409 | The time is already booked, the report is already resolved, or a unique value already exists. |
+| 429 | Sign-in or account recovery was requested too many times from the same client. |
 
 Validation errors look like `{ "statusCode": 400, "message": ["field must be a UUID"], "error": "Bad Request" }`. A booking conflict looks like `{ "statusCode": 409, "message": "This time is already booked", "error": "Conflict" }`.
 
 ## Authentication
 
-Register with `POST /auth/register` or `POST /auth/signup`. The same body works for both. A verification email is sent when SMTP is configured. `POST /auth/verify-email` with `{ "token" }` activates the account. `POST /auth/signin` accepts `{ "username", "password" }` where username may be the email. The response includes `accessToken`, `refreshToken`, and `user`. Send the access token on later requests. `POST /auth/refresh` with `{ "refreshToken" }` rotates it. `POST /auth/logout` revokes that refresh token. `POST /auth/logout-all` revokes every session for the caller.
+Register with `POST /auth/register` or `POST /auth/signup`. The same body works for both. A verification email is sent when SMTP is configured. `POST /auth/verify-email` with `{ "token" }` activates the account. `POST /auth/signin` accepts `{ "username", "password" }` where username may be the email. The response includes `accessToken`, `refreshToken`, and `user` when MFA is not required. If the account has an authenticator, the response is `{ "mfaRequired": true, "mfaToken" }` and `POST /auth/mfa/verify` with `{ "mfaToken", "code" }` finishes sign-in. In production, an administrator without an authenticator receives `{ "mfaSetupRequired": true, "mfaToken", "secret", "otpauthUrl" }` and finishes with `POST /auth/mfa/enable`. Technicians and clients can enroll with `POST /auth/mfa/setup` while signed in. Send the access token on later requests. `POST /auth/refresh` with `{ "refreshToken" }` rotates it. `POST /auth/logout` revokes that refresh token. `POST /auth/logout-all` revokes every session for the caller. A suspended account cannot use an existing access token or refresh token.
 
 Roles are `CLIENT`, `NAIL_TECH`, and `ADMIN`. A technician is bookable only when `accountStatus` is `ACTIVE` and `technicianStatus` is `APPROVED`.
 

@@ -29,6 +29,7 @@ const userSelect = {
   emailVerifiedAt: true,
   accountStatus: true,
   technicianStatus: true,
+  mfaEnabled: true,
   createdAt: true,
 } as const;
 

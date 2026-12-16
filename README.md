@@ -1,98 +1,61 @@
-<p align="center">
-  <a href="http://nestjs.com/" target="blank"><img src="https://nestjs.com/img/logo-small.svg" width="120" alt="Nest Logo" /></a>
-</p>
+# Nail booking API
 
-[circleci-image]: https://img.shields.io/circleci/build/github/nestjs/nest/master?token=abc123def456
-[circleci-url]: https://circleci.com/gh/nestjs/nest
+NestJS API for nail-salon accounts, technician profiles, private inspiration photos, and appointments. PostgreSQL stores the data. Redis runs reminder and cancellation queues. Images go to S3-compatible storage.
 
-  <p align="center">A progressive <a href="http://nodejs.org" target="_blank">Node.js</a> framework for building efficient and scalable server-side applications.</p>
-    <p align="center">
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/v/@nestjs/core.svg" alt="NPM Version" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/l/@nestjs/core.svg" alt="Package License" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/dm/@nestjs/common.svg" alt="NPM Downloads" /></a>
-<a href="https://circleci.com/gh/nestjs/nest" target="_blank"><img src="https://img.shields.io/circleci/build/github/nestjs/nest/master" alt="CircleCI" /></a>
-<a href="https://discord.gg/G7Qnnhy" target="_blank"><img src="https://img.shields.io/badge/discord-online-brightgreen.svg" alt="Discord"/></a>
-<a href="https://opencollective.com/nest#backer" target="_blank"><img src="https://opencollective.com/nest/backers/badge.svg" alt="Backers on Open Collective" /></a>
-<a href="https://opencollective.com/nest#sponsor" target="_blank"><img src="https://opencollective.com/nest/sponsors/badge.svg" alt="Sponsors on Open Collective" /></a>
-  <a href="https://paypal.me/kamilmysliwiec" target="_blank"><img src="https://img.shields.io/badge/Donate-PayPal-ff3f59.svg" alt="Donate us"/></a>
-    <a href="https://opencollective.com/nest#sponsor"  target="_blank"><img src="https://img.shields.io/badge/Support%20us-Open%20Collective-41B883.svg" alt="Support us"></a>
-  <a href="https://twitter.com/nestframework" target="_blank"><img src="https://img.shields.io/twitter/follow/nestframework.svg?style=social&label=Follow" alt="Follow us on Twitter"></a>
-</p>
-  <!--[![Backers on Open Collective](https://opencollective.com/nest/backers/badge.svg)](https://opencollective.com/nest#backer)
-  [![Sponsors on Open Collective](https://opencollective.com/nest/sponsors/badge.svg)](https://opencollective.com/nest#sponsor)-->
+## Requirements
 
-## Description
+- Node.js 22
+- pnpm 10
+- PostgreSQL 16 with permission to create the `btree_gist` extension
+- Redis 7
 
-[Nest](https://github.com/nestjs/nest) framework TypeScript starter repository.
-
-## Project setup
+Install dependencies from the lockfile:
 
 ```bash
-$ pnpm install
+pnpm install --frozen-lockfile
 ```
 
-## Compile and run the project
+`pnpm-lock.yaml` is the only lockfile. Do not add `package-lock.json`, `yarn.lock`, or a second pnpm lockfile. The Prisma client is generated into `generated/prisma` and is not committed.
+
+## Configuration
+
+Copy `.example.env` to `.env`. Replace every `replace-with-…` value from your secret store. Do not commit `.env` or paste real credentials into logs, issues, or pull requests.
+
+Required names: `DATABASE_URL`, `REDIS_URL`, `JWT_SECRET` (at least 16 characters), `ALLOWED_ORIGINS` (explicit origins, never `*`), `ADMIN_PROVISION_KEY`, `APP_PUBLIC_URL`.
+
+Production also needs `MFA_ENCRYPTION_KEY`, `ADMIN_MFA_REQUIRED=true`, `S3_BUCKET`, `S3_PRIVATE_BUCKET`, and the other `S3_*` names. Leave `SWAGGER_ENABLED` unset or `false` in production so `/api/docs` stays off.
+
+## Local run
 
 ```bash
-# development
-$ pnpm run start
-
-# watch mode
-$ pnpm run start:dev
-
-# production mode
-$ pnpm run start:prod
+pnpm exec prisma generate
+pnpm exec prisma migrate deploy
+pnpm run start:dev
 ```
 
-## Run tests
+The API listens on `PORT` (default 3001). Outside production, Swagger is at `/api/docs`.
+
+## Tests
 
 ```bash
-# unit tests
-$ pnpm run test
-
-# e2e tests
-$ pnpm run test:e2e
-
-# test coverage
-$ pnpm run test:cov
+pnpm exec eslint "{src,apps,libs,test}/**/*.ts"
+pnpm exec tsc --noEmit --incremental false
+pnpm run build
+pnpm exec jest --runInBand --forceExit
+pnpm run test:e2e
 ```
 
-## Deployment
+Jest creates disposable `nail_test_*` databases and drops them afterward. Point `DATABASE_URL` at a maintenance database the tests are allowed to use. Redis must be running for the end-to-end tests.
 
-When you're ready to deploy your NestJS application to production, there are some key steps you can take to ensure it runs as efficiently as possible. Check out the [deployment documentation](https://docs.nestjs.com/deployment) for more information.
+`scripts/build.sh` stops with a nonzero status if the compile fails.
 
-If you are looking for a cloud-based platform to deploy your NestJS application, check out [Mau](https://mau.nestjs.com), our official platform for deploying NestJS applications on AWS. Mau makes deployment straightforward and fast, requiring just a few simple steps:
+## Production
 
-```bash
-$ pnpm install -g @nestjs/mau
-$ mau deploy
-```
+1. Build with `pnpm run build` or `scripts/build.sh`.
+2. Run `pnpm exec prisma migrate deploy` before starting the new release. Take a backup first. See `docs/database-recovery.md`.
+3. Start `node dist/main` with the production environment injected by the host. Do not bake secrets into the image.
+4. Confirm `ADMIN_MFA_REQUIRED=true`, explicit `ALLOWED_ORIGINS`, and Swagger disabled.
+5. Administrators enroll an authenticator on first sign-in. Technicians and clients can enroll from `POST /auth/mfa/setup`.
+6. Image rules are in `docs/storage-and-retention.md`.
 
-With Mau, you can deploy your application in just a few clicks, allowing you to focus on building features rather than managing infrastructure.
-
-## Resources
-
-Check out a few resources that may come in handy when working with NestJS:
-
-- Visit the [NestJS Documentation](https://docs.nestjs.com) to learn more about the framework.
-- For questions and support, please visit our [Discord channel](https://discord.gg/G7Qnnhy).
-- To dive deeper and get more hands-on experience, check out our official video [courses](https://courses.nestjs.com/).
-- Deploy your application to AWS with the help of [NestJS Mau](https://mau.nestjs.com) in just a few clicks.
-- Visualize your application graph and interact with the NestJS application in real-time using [NestJS Devtools](https://devtools.nestjs.com).
-- Need help with your project (part-time to full-time)? Check out our official [enterprise support](https://enterprise.nestjs.com).
-- To stay in the loop and get updates, follow us on [X](https://x.com/nestframework) and [LinkedIn](https://linkedin.com/company/nestjs).
-- Looking for a job, or have a job to offer? Check out our official [Jobs board](https://jobs.nestjs.com).
-
-## Support
-
-Nest is an MIT-licensed open source project. It can grow thanks to the sponsors and support by the amazing backers. If you'd like to join them, please [read more here](https://docs.nestjs.com/support).
-
-## Stay in touch
-
-- Author - [Kamil Myśliwiec](https://twitter.com/kammysliwiec)
-- Website - [https://nestjs.com](https://nestjs.com/)
-- Twitter - [@nestframework](https://twitter.com/nestframework)
-
-## License
-
-Nest is [MIT licensed](https://github.com/nestjs/nest/blob/master/LICENSE).
+Authentication rate limits default to 30 sign-in attempts and 8 recovery attempts per 15 minutes per client address. Suspended and disabled accounts cannot sign in, refresh a session, or use an existing access token. Refresh tokens rotate on use, and reusing an old token revokes that session family.
