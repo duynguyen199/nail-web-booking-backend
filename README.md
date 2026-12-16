@@ -19,7 +19,7 @@ pnpm install --frozen-lockfile
 
 `package.json` overrides keep patched releases of `cross-spawn`, `fast-xml-parser` 5.x, `handlebars`, `proxy-addr`, `axios`, `body-parser`, `effect`, `form-data`, `js-yaml` 4.x, and `jws` 3.x. `s3rver` still depends on `fast-xml-parser` 3.x because its XML API is not compatible with the patched 5.x release. PostgreSQL is accessed through Prisma. TypeORM and `mysql2` are not used.
 
-`node scripts/check-dependency-patches.mjs` fails if a patched version regresses, or if production audit reports a critical finding or a high finding that is not listed in `docs/production-audit-exceptions.md`.
+`node scripts/check-dependency-patches.mjs` fails if a patched version regresses. It also fails when production audit reports a critical finding, or a high finding that lacks an approved and unexpired exception for that exact advisory id, package version, and dependency path. Pending records in `docs/production-audit-exceptions.md` do not suppress findings. An exception expires on its `expiresOn` UTC date.
 
 ## Configuration
 

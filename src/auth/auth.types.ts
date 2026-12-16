@@ -1,9 +1,6 @@
 export type AccountStatusName = 'ACTIVE' | 'SUSPENDED' | 'DISABLED';
 export type TechnicianStatusName =
-  | 'PENDING'
-  | 'APPROVED'
-  | 'REJECTED'
-  | 'SUSPENDED';
+  'PENDING' | 'APPROVED' | 'REJECTED' | 'SUSPENDED';
 export type UserRoleName = 'CLIENT' | 'NAIL_TECH' | 'ADMIN';
 export type TokenPurposeName = 'EMAIL_VERIFICATION' | 'PASSWORD_RESET';
 

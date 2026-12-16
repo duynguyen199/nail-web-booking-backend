@@ -89,19 +89,101 @@ function countsOf(data) {
   return counts;
 }
 
-const exceptionDoc = readFileSync(
-  'docs/production-audit-exceptions.md',
-  'utf8',
-);
-const exceptionMatch = exceptionDoc.match(/```json\n([\s\S]*?)\n```/);
-if (!exceptionMatch) {
-  console.error('Production audit exceptions are missing a JSON block');
-  process.exit(1);
-}
-const allowedHigh = new Set(
-  JSON.parse(exceptionMatch[1]).exceptions.map((item) => item.module),
-);
+const REQUIRED_EXCEPTION_FIELDS = [
+  'advisoryId',
+  'package',
+  'installedVersion',
+  'dependencyPath',
+  'justification',
+  'owner',
+  'approvalStatus',
+  'expiresOn',
+];
 
+function utcToday() {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function listedPaths(exception) {
+  return exception.dependencyPath
+    .split(' | ')
+    .map((path) => path.trim())
+    .filter((path) => path.length > 0);
+}
+
+function samePaths(left, right) {
+  if (left.length !== right.length) return false;
+  const expected = [...left].sort();
+  const actual = [...right].sort();
+  return expected.every((path, index) => path === actual[index]);
+}
+
+function loadExceptions() {
+  const exceptionDoc = readFileSync(
+    'docs/production-audit-exceptions.md',
+    'utf8',
+  );
+  const exceptionMatch = exceptionDoc.match(/```json\n([\s\S]*?)\n```/);
+  if (!exceptionMatch) {
+    failures.push('Production audit exceptions are missing a JSON block');
+    return [];
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(exceptionMatch[1]);
+  } catch {
+    failures.push('Production audit exceptions contain invalid JSON');
+    return [];
+  }
+  if (!Array.isArray(parsed.exceptions)) {
+    failures.push('Production audit exceptions must contain an exceptions array');
+    return [];
+  }
+  const seen = new Set();
+  return parsed.exceptions.map((exception, index) => {
+    const label = `Exception ${index + 1}`;
+    for (const field of REQUIRED_EXCEPTION_FIELDS) {
+      if (typeof exception?.[field] !== 'string' || exception[field].trim() === '') {
+        failures.push(`${label} is missing ${field}`);
+      }
+    }
+    if (
+      typeof exception?.advisoryId === 'string' &&
+      !/^GHSA-[a-z0-9]{4}-[a-z0-9]{4}-[a-z0-9]{4}$/.test(exception.advisoryId)
+    ) {
+      failures.push(`${label} has an invalid advisoryId`);
+    }
+    if (
+      exception?.approvalStatus !== 'pending' &&
+      exception?.approvalStatus !== 'approved'
+    ) {
+      failures.push(
+        `${label} approvalStatus must be pending or approved, and is not granted by adding the record`,
+      );
+    }
+    if (
+      typeof exception?.expiresOn === 'string' &&
+      !/^\d{4}-\d{2}-\d{2}$/.test(exception.expiresOn)
+    ) {
+      failures.push(`${label} expiresOn must be YYYY-MM-DD`);
+    } else if (
+      typeof exception?.expiresOn === 'string' &&
+      utcToday() >= exception.expiresOn
+    ) {
+      failures.push(
+        `${label} ${exception.advisoryId} expired on ${exception.expiresOn}`,
+      );
+    }
+    const key = `${exception?.advisoryId}\0${exception?.package}\0${exception?.installedVersion}`;
+    if (seen.has(key)) {
+      failures.push(`${label} repeats ${exception.advisoryId} for the same version`);
+    }
+    seen.add(key);
+    return exception;
+  });
+}
+
+const exceptions = loadExceptions();
 const productionData = auditData(['--prod']);
 const allData = auditData([]);
 const production = countsOf(productionData);
@@ -113,26 +195,41 @@ console.log(
   `Audit advisories: all dependencies critical ${all.critical}, high ${all.high}, moderate ${all.moderate}, low ${all.low}`,
 );
 
-const highModules = new Set();
+const matched = new Set();
 for (const advisory of Object.values(productionData.advisories ?? {})) {
-  if (advisory.severity === 'critical') {
-    failures.push(
-      `Production critical advisory remains: ${advisory.module_name}`,
+  if (advisory.severity !== 'critical' && advisory.severity !== 'high') continue;
+  for (const finding of advisory.findings ?? []) {
+    const paths = finding.paths ?? [];
+    const exception = exceptions.find(
+      (item) =>
+        item.advisoryId === advisory.github_advisory_id &&
+        item.package === advisory.module_name &&
+        item.installedVersion === finding.version,
     );
+    const identity = `${advisory.github_advisory_id} ${advisory.module_name}@${finding.version}`;
+    if (!exception) {
+      failures.push(
+        `Production ${advisory.severity} advisory ${identity} has no exception. A different advisory for the same package is not covered.`,
+      );
+      continue;
+    }
+    matched.add(exception);
+    if (!samePaths(listedPaths(exception), paths)) {
+      failures.push(
+        `Production advisory ${identity} is on a dependency path that its exception does not list`,
+      );
+    }
+    if (exception.approvalStatus !== 'approved') {
+      failures.push(
+        `Production advisory ${identity} is ${exception.approvalStatus}, not approved. Repository-owner approval is required before it can be suppressed.`,
+      );
+    }
   }
-  if (advisory.severity === 'high') highModules.add(advisory.module_name);
 }
-for (const moduleName of highModules) {
-  if (!allowedHigh.has(moduleName)) {
+for (const exception of exceptions) {
+  if (!matched.has(exception)) {
     failures.push(
-      `Production high advisory is not an approved exception: ${moduleName}`,
-    );
-  }
-}
-for (const moduleName of allowedHigh) {
-  if (!highModules.has(moduleName)) {
-    failures.push(
-      `Approved exception is stale and should be removed: ${moduleName}`,
+      `Exception ${exception.advisoryId} for ${exception.package}@${exception.installedVersion} does not match a current production high or critical finding`,
     );
   }
 }
