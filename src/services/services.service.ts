@@ -10,6 +10,8 @@ import { CreateServiceDto } from './dto/create-service.dto';
 import { CreateTechnicianServiceDto } from './dto/create-technician-service.dto';
 import { Service } from '../types/prisma';
 import { UpdateServiceDto } from './dto/update-service.dto';
+import { Prisma } from 'generated/prisma';
+import { resolveTechnicianUserId } from 'src/scheduling/technician-id';
 
 export type TechnicianServiceView = {
   id: string;
@@ -28,8 +30,11 @@ type Actor = { id: string; role: string };
 export class ServicesService {
   constructor(private prismaService: PrismaService) {}
 
-  async createService(serviceData: CreateServiceDto): Promise<Service> {
-    return this.prismaService.service.create({
+  async createService(
+    serviceData: CreateServiceDto,
+    actorId?: string,
+  ): Promise<Service> {
+    const created = await this.prismaService.service.create({
       data: {
         name: serviceData.name,
         description: serviceData.description,
@@ -38,6 +43,10 @@ export class ServicesService {
         isActive: serviceData.isActive,
       },
     });
+    await this.audit(actorId, 'SERVICE_CREATED', created.id, {
+      name: created.name,
+    });
+    return created;
   }
   async getListService(
     page: number = 1,
@@ -66,19 +75,27 @@ export class ServicesService {
     return { data, total, page, limit, totalPages };
   }
 
-  async removeService(id: string): Promise<void> {
+  async removeService(id: string, actorId?: string): Promise<void> {
     await this.prismaService.service.delete({
       where: { id },
     });
+    await this.audit(actorId, 'SERVICE_DELETED', id);
   }
   async updateService(
     id: string,
     serviceData: UpdateServiceDto,
+    actorId?: string,
   ): Promise<Service> {
-    return this.prismaService.service.update({
+    const updated = await this.prismaService.service.update({
       where: { id },
       data: serviceData,
     });
+    await this.audit(actorId, 'SERVICE_UPDATED', id, {
+      name: updated.name,
+      price: updated.price,
+      durationMinutes: updated.durationMinutes,
+    });
+    return updated;
   }
 
   async createTechnicianService(
@@ -135,12 +152,32 @@ export class ServicesService {
   async listTechnicianServices(
     techId: string,
   ): Promise<TechnicianServiceView[]> {
+    const userId = await resolveTechnicianUserId(this.prismaService, techId);
     const rows = await this.prismaService.technicianService.findMany({
-      where: { techId },
+      where: { techId: userId },
       include: { service: true },
       orderBy: { createdAt: 'asc' },
     });
     return rows.map((row) => toTechnicianServiceView(row));
+  }
+
+  private async audit(
+    actorId: string | undefined,
+    action: string,
+    targetId: string,
+    metadata?: Prisma.InputJsonObject,
+  ): Promise<void> {
+    if (!actorId) return;
+    await this.prismaService.adminAuditLog.create({
+      data: {
+        actorId,
+        recordedActorId: actorId,
+        action,
+        targetType: 'Service',
+        targetId,
+        metadata: metadata ?? undefined,
+      },
+    });
   }
 }
 

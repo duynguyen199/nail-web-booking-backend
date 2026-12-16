@@ -4,6 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { parseWorkingHours } from 'src/scheduling/working-hours';
 import type { UpdateClientProfileDto } from './dto/update-client-profile.dto';
 import type { UpdateTechnicianProfileDto } from './dto/update-technician-profile.dto';
 import type { CreateNailTechProfileDto } from 'src/nail-tech-profile/dto/create-nail-tech-profile.dto';
@@ -204,7 +205,7 @@ export class ProfilesService {
         yearOfExp: dto.yearOfExp,
         ratingAvg: dto.ratingAvg,
         bufferMinutes: dto.bufferMinutes,
-        workingHours: dto.workingHours,
+        workingHours: parseWorkingHours(dto.workingHours, dto.timeZone ?? null),
         businessName: dto.businessName ?? null,
         description: dto.description ?? null,
         profilePictureUrl: dto.profilePictureUrl ?? null,
@@ -386,7 +387,12 @@ function technicianPatch(dto: UpdateTechnicianProfileDto): TechProfilePatch {
   if (dto.bio !== undefined) data.bio = dto.bio;
   if (dto.yearOfExp !== undefined) data.yearOfExp = dto.yearOfExp;
   if (dto.bufferMinutes !== undefined) data.bufferMinutes = dto.bufferMinutes;
-  if (dto.workingHours !== undefined) data.workingHours = dto.workingHours;
+  if (dto.workingHours !== undefined) {
+    data.workingHours = parseWorkingHours(
+      dto.workingHours,
+      dto.timeZone ?? null,
+    );
+  }
   if (dto.businessName !== undefined) data.businessName = dto.businessName;
   if (dto.description !== undefined) data.description = dto.description;
   if (dto.profilePictureUrl !== undefined) {

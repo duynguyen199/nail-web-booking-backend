@@ -38,7 +38,7 @@ describe('Admin integration', () => {
     process.env.APP_PUBLIC_URL = 'http://localhost:5173';
     delete process.env.S3_ENDPOINT;
     execFileSync('pnpm', ['exec', 'prisma', 'migrate', 'deploy'], {
-      cwd: '/workspace',
+      cwd: process.cwd(),
       env: { ...process.env, DATABASE_URL: databaseUrl },
       stdio: 'inherit',
     });
@@ -289,6 +289,42 @@ describe('Admin integration', () => {
     expect(remaining).toBe('1');
     expect(gone).toBe('0');
 
+    const afterRemoval = await request(server)
+      .get('/admin/design-reports')
+      .set('Authorization', `Bearer ${admin.accessToken}`)
+      .expect(200);
+    const removedReport = asRecords(afterRemoval).find(
+      (row) => stringField(row, 'portfolioImageId') === DESIGN_REMOVE,
+    );
+    expect(removedReport).toBeDefined();
+    expect(stringField(removedReport, 'status')).toBe('REMOVED');
+    expect(stringField(removedReport, 'designUrl')).toBe(
+      'https://example.com/remove.jpg',
+    );
+    expect(removedReport?.designAvailable).toBe(false);
+
+    execFileSync('psql', [
+      process.env.DATABASE_URL ?? '',
+      '-v',
+      'ON_ERROR_STOP=1',
+      '-c',
+      `
+        INSERT INTO "ClientProfile" (id, "userId", "fullName", "updatedAt")
+        VALUES ('cccccccc-cccc-4ccc-8ccc-ccccccccccc1', '${admin.userId}', 'Studio Admin', NOW())
+        ON CONFLICT ("userId") DO UPDATE SET "fullName" = EXCLUDED."fullName";
+        INSERT INTO "NailTechProfile" (
+          id, "userId", "workingHours", "businessName", "updatedAt"
+        ) VALUES (
+          'dddddddd-dddd-4ddd-8ddd-ddddddddddd1',
+          '${tech.userId}',
+          '{"start":"09:00","end":"17:00"}',
+          'North Studio',
+          NOW()
+        )
+        ON CONFLICT ("userId") DO UPDATE SET "businessName" = EXCLUDED."businessName";
+      `,
+    ]);
+
     await request(server)
       .get('/admin/audit-logs')
       .set('Authorization', `Bearer ${tech.accessToken}`)
@@ -298,8 +334,89 @@ describe('Admin integration', () => {
       .query({ action: 'DESIGN_REMOVED' })
       .set('Authorization', `Bearer ${admin.accessToken}`)
       .expect(200);
-    expect(JSON.stringify(responseBody(audit))).toContain('DESIGN_REMOVED');
-    expect(JSON.stringify(responseBody(audit))).toContain(DESIGN_REMOVE);
+    const auditBody = responseBody(audit);
+    expect(JSON.stringify(auditBody)).toContain('DESIGN_REMOVED');
+    expect(JSON.stringify(auditBody)).toContain(DESIGN_REMOVE);
+    const entry = asRecords(audit).find(
+      (row) => stringField(row, 'action') === 'DESIGN_REMOVED',
+    );
+    expect(stringField(entry, 'actorId')).toBe(admin.userId);
+    expect(stringField(entry, 'actorUsername')).toBe('studio_admin');
+    expect(stringField(entry, 'actorName')).toBe('Studio Admin');
+    expect(stringField(entry, 'targetUserId')).toBe(tech.userId);
+    expect(stringField(entry, 'targetUsername')).toBe('tech_admin');
+    expect(stringField(entry, 'targetName')).toBe('North Studio');
+  });
+
+  it('keeps audit history after the acting administrator is deleted', async () => {
+    const server = http();
+    const target = await registerAndSignIn(
+      server,
+      sent,
+      'audit_target',
+      'CLIENT',
+    );
+    const provisioned = await request(server)
+      .post('/auth/admins')
+      .set('x-admin-provision-key', 'admin-provision-key')
+      .send({
+        username: 'history_admin',
+        email: 'history_admin@example.com',
+        password: 'StrongP@ssw0rd',
+        phoneNumber: '+12025550188',
+      })
+      .expect(201);
+    const signedIn = await request(server)
+      .post('/auth/signin')
+      .send({ username: 'history_admin', password: 'StrongP@ssw0rd' })
+      .expect(200);
+    const history = {
+      accessToken: textField(signedIn, 'accessToken'),
+      userId: textField(provisioned, 'id'),
+    };
+    await request(server)
+      .post(`/admin/users/${target.userId}/suspend`)
+      .set('Authorization', `Bearer ${history.accessToken}`)
+      .send({ note: 'Retention check' })
+      .expect(200);
+
+    execFileSync('psql', [
+      process.env.DATABASE_URL ?? '',
+      '-v',
+      'ON_ERROR_STOP=1',
+      '-c',
+      `DELETE FROM "User" WHERE id = '${history.userId}'`,
+    ]);
+    const stored = execFileSync(
+      'psql',
+      [
+        process.env.DATABASE_URL ?? '',
+        '-t',
+        '-A',
+        '-c',
+        `SELECT "recordedActorId" || '|' || COALESCE("actorId", '') || '|' || "actorUsername" || '|' || "actorName" || '|' || action || '|' || COALESCE("targetUserId", '') || '|' || COALESCE("targetUsername", '') || '|' || ("createdAt" IS NOT NULL) FROM "AdminAuditLog" WHERE action = 'ACCOUNT_SUSPENDED' AND "recordedActorId" = '${history.userId}'`,
+      ],
+      { encoding: 'utf8' },
+    ).trim();
+    expect(stored).toBe(
+      `${history.userId}||history_admin|history_admin|ACCOUNT_SUSPENDED|${target.userId}|audit_target|true`,
+    );
+
+    const listed = await request(server)
+      .get('/admin/audit-logs')
+      .query({ action: 'ACCOUNT_SUSPENDED' })
+      .set('Authorization', `Bearer ${admin.accessToken}`)
+      .expect(200);
+    const entry = asRecords(listed).find(
+      (row) => stringField(row, 'actorId') === history.userId,
+    );
+    expect(stringField(entry, 'actorUsername')).toBe('history_admin');
+    expect(stringField(entry, 'actorName')).toBe('history_admin');
+    expect(stringField(entry, 'action')).toBe('ACCOUNT_SUSPENDED');
+    expect(stringField(entry, 'targetUserId')).toBe(target.userId);
+    expect(stringField(entry, 'targetUsername')).toBe('audit_target');
+    expect(stringField(entry, 'createdAt').length).toBeGreaterThan(0);
+    expect(stringField(entry, 'targetId')).toBe(target.userId);
   });
 });
 
@@ -341,6 +458,32 @@ function textField(response: unknown, key: string): string {
   if (typeof value !== 'string')
     throw new Error(`Expected ${key} to be a string`);
   return value;
+}
+
+function asRecords(response: unknown): Record<string, unknown>[] {
+  const data = responseBody(response).data;
+  if (!Array.isArray(data)) throw new Error('Expected a data array');
+  return data.flatMap((item: unknown) => {
+    if (!isRecord(item)) return [];
+    const record: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(item)) record[key] = value;
+    return [record];
+  });
+}
+
+function stringField(
+  record: Record<string, unknown> | undefined,
+  key: string,
+): string {
+  const value = record?.[key];
+  if (typeof value !== 'string') {
+    throw new Error(`Expected ${key} to be a string`);
+  }
+  return value;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function account(username: string) {

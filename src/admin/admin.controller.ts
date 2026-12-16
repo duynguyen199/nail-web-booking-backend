@@ -130,7 +130,10 @@ export class AdminController {
   }
 
   @Get('design-reports')
-  @ApiOkResponse({ description: 'Reported portfolio designs' })
+  @ApiOkResponse({
+    description:
+      'Reported portfolio designs. A removed design stays in the list with status REMOVED, designAvailable false, and the saved design url.',
+  })
   listReports(@Query() query: ReportSearchQuery) {
     return this.admin.listReports(query);
   }
@@ -156,7 +159,10 @@ export class AdminController {
   }
 
   @Get('audit-logs')
-  @ApiOkResponse({ description: 'Administrative audit log' })
+  @ApiOkResponse({
+    description:
+      'Administrative audit log. Each row includes actorId with actorUsername and actorName, and targetUserId with targetUsername and targetName when the action concerns a user.',
+  })
   audit(@Query() query: AuditSearchQuery) {
     return this.admin.listAudit(query);
   }

@@ -73,11 +73,15 @@ export class CreateNailTechProfileDto {
 
   @IsObject()
   @ApiProperty({
-    description: 'Working hours in JSON format',
-    example: { monday: ['09:00-17:00'], tuesday: ['10:00-18:00'] },
+    description:
+      'Weekly hours. Weekday keys accept "09:00-17:00" ranges. A canonical document may include week, holidays, vacations, and timeZone. A legacy { start, end } applies to every day.',
+    example: {
+      monday: ['09:00-12:00', '13:00-17:00'],
+      tuesday: ['10:00-18:00'],
+    },
     required: true,
   })
-  workingHours: Record<string, string[]>;
+  workingHours: object;
 
   @IsOptional()
   @IsString()

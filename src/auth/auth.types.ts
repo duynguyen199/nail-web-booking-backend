@@ -108,6 +108,7 @@ export interface AuthDatabase {
 
 export interface AuditCreate {
   actorId: string;
+  recordedActorId: string;
   action: string;
   targetType: string;
   targetId: string;

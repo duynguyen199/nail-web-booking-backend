@@ -16,7 +16,7 @@ describe('image migration', () => {
 
   it('keeps existing avatars and portfolio files', () => {
     const databaseUrl = recreateDisposableDatabase(PRESERVE);
-    const root = '/workspace/prisma/migrations';
+    const root = join(process.cwd(), 'prisma/migrations');
     const earlier = readdirSync(root)
       .filter(
         (name) =>

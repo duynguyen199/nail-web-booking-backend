@@ -6,6 +6,8 @@ import {
 import { PrismaService } from 'src/prisma/prisma.service';
 import { Availability, AvailabilityStatus } from '../types/prisma';
 import { CreateAvailabilityDto } from './dto/create-availability.dto';
+import { resolveTechnicianUserId } from 'src/scheduling/technician-id';
+import { parseInstant } from 'src/scheduling/time-zone';
 
 @Injectable()
 export class AvailabilityService {
@@ -13,8 +15,12 @@ export class AvailabilityService {
   async create(
     createAvailabilityDto: CreateAvailabilityDto,
   ): Promise<Availability> {
+    const techUserId = await resolveTechnicianUserId(
+      this.prismaService,
+      createAvailabilityDto.techId,
+    );
     const tech = await this.prismaService.nailTechProfile.findUnique({
-      where: { userId: createAvailabilityDto.techId },
+      where: { userId: techUserId },
       include: { user: true },
     });
     if (!tech) {
@@ -29,20 +35,24 @@ export class AvailabilityService {
 
     return this.prismaService.availability.create({
       data: {
-        techId: createAvailabilityDto.techId,
-        startAt: new Date(createAvailabilityDto.startAt),
-        endAt: new Date(createAvailabilityDto.endAt),
+        techId: techUserId,
+        startAt: parseInstant(createAvailabilityDto.startAt),
+        endAt: parseInstant(createAvailabilityDto.endAt),
         status: createAvailabilityDto.status,
       },
     });
   }
 
   async checkOverlap(dto: CreateAvailabilityDto): Promise<Availability | null> {
+    const techUserId = await resolveTechnicianUserId(
+      this.prismaService,
+      dto.techId,
+    );
     return this.prismaService.availability.findFirst({
       where: {
-        techId: dto.techId,
-        startAt: { lt: new Date(dto.endAt) },
-        endAt: { gt: new Date(dto.startAt) },
+        techId: techUserId,
+        startAt: { lt: parseInstant(dto.endAt) },
+        endAt: { gt: parseInstant(dto.startAt) },
       },
     });
   }

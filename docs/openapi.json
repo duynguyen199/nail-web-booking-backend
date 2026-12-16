@@ -1,0 +1,3416 @@
+{
+  "openapi": "3.0.0",
+  "paths": {
+    "/auth/register": {
+      "post": {
+        "operationId": "AuthController_register",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Account created. Verify email before sign-in."
+          }
+        },
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/auth/signup": {
+      "post": {
+        "operationId": "AuthController_signup",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Same as POST /auth/register. Public roles are CLIENT and NAIL_TECH only."
+          }
+        },
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/auth/verify-email": {
+      "post": {
+        "operationId": "AuthController_verifyEmail",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TokenDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Email verified"
+          }
+        },
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/auth/resend-verification": {
+      "post": {
+        "operationId": "AuthController_resendVerification",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmailDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/auth/signin": {
+      "post": {
+        "operationId": "AuthController_signIn",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignInDTO"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Signed in with username or email"
+          },
+          "401": {
+            "description": "Wrong username or password"
+          },
+          "403": {
+            "description": "Unverified or inactive account"
+          }
+        },
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/auth/forgot-password": {
+      "post": {
+        "operationId": "AuthController_forgotPassword",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmailDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/auth/reset-password": {
+      "post": {
+        "operationId": "AuthController_resetPassword",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResetPasswordDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/auth/refresh": {
+      "post": {
+        "operationId": "AuthController_refresh",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefreshTokenDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/auth/logout": {
+      "post": {
+        "operationId": "AuthController_logout",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefreshTokenDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/auth/logout-all": {
+      "post": {
+        "operationId": "AuthController_logoutAll",
+        "parameters": [],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/auth/me": {
+      "get": {
+        "operationId": "AuthController_me",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Current user"
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "tags": [
+          "auth"
+        ]
+      },
+      "patch": {
+        "operationId": "AuthController_updateMe",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateMeDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/auth/admins": {
+      "post": {
+        "operationId": "AuthController_provisionAdmin",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProvisionAdminDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Admin created with the server provision key. Not public registration."
+          }
+        },
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/auth/users/{id}/role": {
+      "patch": {
+        "operationId": "AuthController_setRole",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoleChangeDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/auth/users/{id}/technician-status": {
+      "patch": {
+        "operationId": "AuthController_setTechnicianStatus",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TechnicianStatusDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/auth/users/{id}/account-status": {
+      "patch": {
+        "operationId": "AuthController_setAccountStatus",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccountStatusDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/auth/admin-only": {
+      "post": {
+        "operationId": "AuthController_adminOnly",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Admin-only action"
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/services/create": {
+      "post": {
+        "operationId": "ServicesController_create",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateServiceDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Service created successfully."
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "tags": [
+          "services"
+        ]
+      }
+    },
+    "/services/technician": {
+      "post": {
+        "operationId": "ServicesController_createTechnicianService",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateTechnicianServiceDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Technician price and duration saved for a catalog service."
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "tags": [
+          "services"
+        ]
+      },
+      "get": {
+        "operationId": "ServicesController_listTechnicianServices",
+        "parameters": [
+          {
+            "name": "techId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Prices and durations this technician has set."
+          }
+        },
+        "tags": [
+          "services"
+        ]
+      }
+    },
+    "/services": {
+      "get": {
+        "operationId": "ServicesController_getListService",
+        "parameters": [
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "description": "Page number for pagination",
+            "schema": {
+              "example": 1,
+              "type": "number"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "description": "Number of items per page",
+            "schema": {
+              "example": 10,
+              "type": "number"
+            }
+          },
+          {
+            "name": "sortPrice",
+            "required": false,
+            "in": "query",
+            "description": "Sort by price (asc or desc)",
+            "schema": {
+              "example": "asc",
+              "type": "string"
+            }
+          },
+          {
+            "name": "price",
+            "required": false,
+            "in": "query",
+            "description": "Filter by maximum price",
+            "schema": {
+              "example": 100,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "List of services retrieved successfully.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Service"
+                      }
+                    },
+                    "total": {
+                      "type": "number"
+                    },
+                    "page": {
+                      "type": "number"
+                    },
+                    "limit": {
+                      "type": "number"
+                    },
+                    "totalPages": {
+                      "type": "number"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "services"
+        ]
+      }
+    },
+    "/services/{id}": {
+      "delete": {
+        "operationId": "ServicesController_removeService",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Service removed successfully."
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "tags": [
+          "services"
+        ]
+      },
+      "patch": {
+        "operationId": "ServicesController_updateService",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateServiceDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Service updated successfully."
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "tags": [
+          "services"
+        ]
+      }
+    },
+    "/nail-tech-profile/create": {
+      "post": {
+        "operationId": "NailTechProfileController_createNailTechProfile",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateNailTechProfileDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Technician profile created. Picture and cover fields are URLs. Portfolio images stay on /portfolio and catalog services stay on /services."
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "tags": [
+          "nail-tech-profile"
+        ]
+      }
+    },
+    "/nail-tech-profile": {
+      "get": {
+        "operationId": "NailTechProfileController_getTechProfiles",
+        "parameters": [
+          {
+            "name": "sortYearOfExp",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": "asc",
+              "type": "string"
+            }
+          },
+          {
+            "name": "yearOfExp",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": 5,
+              "type": "number"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": 10
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Approved technicians. Pending technicians are omitted."
+          }
+        },
+        "tags": [
+          "nail-tech-profile"
+        ]
+      }
+    },
+    "/nail-tech-profile/{id}": {
+      "get": {
+        "operationId": "NailTechProfileController_getTechById",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Public technician profile and portfolio"
+          }
+        },
+        "tags": [
+          "nail-tech-profile"
+        ]
+      }
+    },
+    "/profiles/me/client": {
+      "get": {
+        "operationId": "ProfilesController_getClient",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Current client profile"
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "tags": [
+          "profiles"
+        ]
+      },
+      "patch": {
+        "operationId": "ProfilesController_updateClient",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateClientProfileDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated client profile"
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "tags": [
+          "profiles"
+        ]
+      }
+    },
+    "/profiles/me/client/favorites": {
+      "post": {
+        "operationId": "ProfilesController_addFavorite",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FavoriteDesignDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Design added to favorites"
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "tags": [
+          "profiles"
+        ]
+      }
+    },
+    "/profiles/me/client/favorites/{designId}": {
+      "delete": {
+        "operationId": "ProfilesController_removeFavorite",
+        "parameters": [
+          {
+            "name": "designId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Design removed from favorites"
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "tags": [
+          "profiles"
+        ]
+      }
+    },
+    "/profiles/me/technician": {
+      "get": {
+        "operationId": "ProfilesController_getTechnician",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Current technician profile, including portfolio designs. Catalog services stay on GET /services."
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "tags": [
+          "profiles"
+        ]
+      },
+      "patch": {
+        "operationId": "ProfilesController_updateTechnician",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateTechnicianProfileDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated technician profile. Picture and cover are URLs. File upload is not part of this API."
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "tags": [
+          "profiles"
+        ]
+      }
+    },
+    "/availability": {
+      "post": {
+        "operationId": "AvailabilityController_createAvailability",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateAvailabilityDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Availability successfully created"
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "tags": [
+          "Availability"
+        ]
+      },
+      "get": {
+        "operationId": "AvailabilityController_findAll",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "List of all availabilities",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "tags": [
+          "Availability"
+        ]
+      }
+    },
+    "/availability/{id}/status": {
+      "patch": {
+        "operationId": "AvailabilityController_updateStatus",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "AVAILABLE",
+                      "BUSY",
+                      "LUNCH",
+                      "ON_HOLD"
+                    ],
+                    "example": "AVAILABLE"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Status successfully updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "tags": [
+          "Availability"
+        ]
+      }
+    },
+    "/slots": {
+      "get": {
+        "operationId": "SlotsController_getSlots",
+        "parameters": [
+          {
+            "name": "techId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "serviceId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "date",
+            "required": true,
+            "in": "query",
+            "description": "Technician-local calendar date, YYYY-MM-DD. A full timestamp is converted into that time zone.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "portfolioImageId",
+            "required": false,
+            "in": "query",
+            "description": "Optional design. It must be linked to this technician and service.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Open slots for the technician user id. techId may be a user id or a profile id; the response techId is always the user id. A slot that ends exactly at closing is included. price, durationMinutes, and currency come from that technician."
+          }
+        },
+        "tags": [
+          "Slots"
+        ]
+      }
+    },
+    "/appointment": {
+      "post": {
+        "operationId": "AppointmentController_makeAppointment",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateAppointmentDto"
+              },
+              "examples": {
+                "valid": {
+                  "summary": "Valid request example",
+                  "value": {
+                    "clientId": "bba083a7-3014-419a-b8ed-dec3033ca305",
+                    "techId": "d47c3ff5-c0f9-48ee-83ec-8830d7f7282f",
+                    "serviceId": "1413fa94-b292-4b02-8ab0-4f03942f72a9",
+                    "startAt": "2025-10-12T10:00:00.000Z",
+                    "reason": "Full manicure with nail art"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Pending appointment with price and duration snapshots"
+          },
+          "409": {
+            "description": "The technician is already booked for that time"
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "summary": "Book a technician. techId is the technician user id or profile id and is stored as the user id. Price, duration, currency, service name, and design are snapshotted.",
+        "tags": [
+          "Appointment"
+        ]
+      },
+      "get": {
+        "operationId": "AppointmentController_getAppointments",
+        "parameters": [
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "tags": [
+          "Appointment"
+        ]
+      }
+    },
+    "/appointment/{id}/confirm": {
+      "patch": {
+        "operationId": "AppointmentController_confirmAppointment",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "Appointment ID to confirm",
+            "schema": {
+              "example": "83e21ad3-2a71-42aa-a7f9-9d2e8db4a55b",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Appointment successfully confirmed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "example": {
+                    "id": "83e21ad3-2a71-42aa-a7f9-9d2e8db4a55b",
+                    "clientId": "bba083a7-3014-419a-b8ed-dec3033ca305",
+                    "techId": "d47c3ff5-c0f9-48ee-83ec-8830d7f7282f",
+                    "serviceId": "1413fa94-b292-4b02-8ab0-4f03942f72a9",
+                    "startAt": "2025-10-12T10:00:00.000Z",
+                    "endAt": "2025-10-12T11:00:00.000Z",
+                    "status": "CONFIRMED",
+                    "reason": "Client confirmed and ready for service",
+                    "createdAt": "2025-10-06T19:45:00.000Z"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "summary": "Confirm an appointment (Tech or Admin only)",
+        "tags": [
+          "Appointment"
+        ]
+      }
+    },
+    "/appointment/{id}/deny": {
+      "patch": {
+        "operationId": "AppointmentController_denyAppointment",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "Appointment ID to deny",
+            "schema": {
+              "example": "83e21ad3-2a71-42aa-a7f9-9d2e8db4a55b",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DenyAppointmentDto"
+              },
+              "examples": {
+                "example": {
+                  "summary": "Deny appointment with reason",
+                  "value": {
+                    "reason": "Overlapping appointment with another client"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Appointment successfully denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "example": {
+                    "id": "83e21ad3-2a71-42aa-a7f9-9d2e8db4a55b",
+                    "status": "DENIED",
+                    "reason": "Overlapping appointment with another client"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "summary": "Deny an appointment (Tech or Admin only)",
+        "tags": [
+          "Appointment"
+        ]
+      }
+    },
+    "/appointment/{id}/checkin": {
+      "post": {
+        "operationId": "AppointmentController_checkIn",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "summary": "Client checks in for appointment (within 30min grace window)",
+        "tags": [
+          "Appointment"
+        ]
+      }
+    },
+    "/appointment/{id}/cancel": {
+      "post": {
+        "operationId": "AppointmentController_cancel",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CancelAppointmentDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "summary": "Cancel a pending or confirmed appointment. A client must cancel a confirmed appointment before the notice window.",
+        "tags": [
+          "Appointment"
+        ]
+      }
+    },
+    "/appointment/{id}/reschedule": {
+      "post": {
+        "operationId": "AppointmentController_reschedule",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RescheduleAppointmentDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "409": {
+            "description": "The new time is already booked"
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "summary": "Move an appointment. The previous row becomes RESCHEDULED and a new pending appointment keeps the original price and duration.",
+        "tags": [
+          "Appointment"
+        ]
+      }
+    },
+    "/appointment/{id}/complete": {
+      "patch": {
+        "operationId": "AppointmentController_complete",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "summary": "Complete a confirmed or checked-in appointment",
+        "tags": [
+          "Appointment"
+        ]
+      }
+    },
+    "/notification": {
+      "post": {
+        "operationId": "NotificationController_create",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateNotificationDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Notification created successfully"
+          }
+        },
+        "summary": "Create a new notification",
+        "tags": [
+          "notifications"
+        ]
+      },
+      "get": {
+        "operationId": "NotificationController_findAll",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "List of all notifications"
+          }
+        },
+        "summary": "Get all notifications",
+        "tags": [
+          "notifications"
+        ]
+      }
+    },
+    "/notification/{userId}": {
+      "get": {
+        "operationId": "NotificationController_findByUser",
+        "parameters": [
+          {
+            "name": "userId",
+            "required": true,
+            "in": "path",
+            "description": "User ID to filter notifications",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "List of user-specific notifications"
+          }
+        },
+        "summary": "Get notifications by user ID",
+        "tags": [
+          "notifications"
+        ]
+      }
+    },
+    "/notification/{id}/read": {
+      "patch": {
+        "operationId": "NotificationController_markAsRead",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "Notification ID",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Notification marked as read"
+          }
+        },
+        "summary": "Mark notification as read",
+        "tags": [
+          "notifications"
+        ]
+      }
+    },
+    "/notification/{id}": {
+      "delete": {
+        "operationId": "NotificationController_remove",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "notifications"
+        ]
+      }
+    },
+    "/images/avatar": {
+      "post": {
+        "operationId": "ImageController_uploadAvatar",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "file"
+                ],
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Profile image uploaded or replaced"
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "tags": [
+          "images"
+        ]
+      }
+    },
+    "/images/cover": {
+      "post": {
+        "operationId": "ImageController_uploadCover",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "file"
+                ],
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Business cover image uploaded or replaced"
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "tags": [
+          "images"
+        ]
+      }
+    },
+    "/images/portfolio/{designId}": {
+      "post": {
+        "operationId": "ImageController_addPortfolioPhoto",
+        "parameters": [
+          {
+            "name": "designId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "file"
+                ],
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Photo added to a portfolio design"
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "tags": [
+          "images"
+        ]
+      }
+    },
+    "/images/inspiration": {
+      "post": {
+        "operationId": "ImageController_uploadInspiration",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "file"
+                ],
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Private client inspiration image stored"
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "tags": [
+          "images"
+        ]
+      }
+    },
+    "/images/appointments/{appointmentId}": {
+      "post": {
+        "operationId": "ImageController_uploadAppointmentReference",
+        "parameters": [
+          {
+            "name": "appointmentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "file"
+                ],
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Private appointment reference image stored"
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "tags": [
+          "images"
+        ]
+      }
+    },
+    "/images/maintenance/cleanup": {
+      "post": {
+        "operationId": "ImageController_cleanup",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Deletes unreferenced uploads in the managed prefixes after the grace period"
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "tags": [
+          "images"
+        ]
+      }
+    },
+    "/images/{id}": {
+      "post": {
+        "operationId": "ImageController_replace",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "file"
+                ],
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Owned image replaced"
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "tags": [
+          "images"
+        ]
+      },
+      "get": {
+        "operationId": "ImageController_metadata",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Image metadata. Private images require access."
+          }
+        },
+        "tags": [
+          "images"
+        ]
+      },
+      "delete": {
+        "operationId": "ImageController_remove",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Owned image deleted"
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "tags": [
+          "images"
+        ]
+      }
+    },
+    "/images/{id}/content": {
+      "get": {
+        "operationId": "ImageController_content",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Image bytes. Private images require access."
+          }
+        },
+        "tags": [
+          "images"
+        ]
+      }
+    },
+    "/images/{id}/thumbnail": {
+      "get": {
+        "operationId": "ImageController_thumbnail",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Thumbnail bytes. Private images require access."
+          }
+        },
+        "tags": [
+          "images"
+        ]
+      }
+    },
+    "/admin/users": {
+      "get": {
+        "operationId": "AdminController_searchUsers",
+        "parameters": [
+          {
+            "name": "q",
+            "required": false,
+            "in": "query",
+            "description": "Match username, email, or phone",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "role",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "CLIENT",
+                "NAIL_TECH",
+                "ADMIN"
+              ]
+            }
+          },
+          {
+            "name": "accountStatus",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ACTIVE",
+                "SUSPENDED",
+                "DISABLED"
+              ]
+            }
+          },
+          {
+            "name": "technicianStatus",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "PENDING",
+                "APPROVED",
+                "REJECTED",
+                "SUSPENDED"
+              ]
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": 1,
+              "type": "number"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": 20,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Paginated user search for administrators"
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/technicians/{id}/approve": {
+      "post": {
+        "operationId": "AdminController_approve",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminNoteDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Nail technician approved"
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/technicians/{id}/reject": {
+      "post": {
+        "operationId": "AdminController_reject",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminNoteDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Nail technician rejected"
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/users/{id}/suspend": {
+      "post": {
+        "operationId": "AdminController_suspend",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminNoteDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Account suspended and sessions revoked"
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/users/{id}/reactivate": {
+      "post": {
+        "operationId": "AdminController_reactivate",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminNoteDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Account reactivated"
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/service-categories": {
+      "get": {
+        "operationId": "AdminController_listCategories",
+        "parameters": [
+          {
+            "name": "q",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Service categories"
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ]
+      },
+      "post": {
+        "operationId": "AdminController_createCategory",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateCategoryDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Service category created"
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/service-categories/{id}": {
+      "patch": {
+        "operationId": "AdminController_updateCategory",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateCategoryDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Service category updated"
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ]
+      },
+      "delete": {
+        "operationId": "AdminController_deleteCategory",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Unused service category deleted"
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/services/{id}/category": {
+      "patch": {
+        "operationId": "AdminController_assignCategory",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssignCategoryDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Catalog service assigned to a category"
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/design-reports": {
+      "get": {
+        "operationId": "AdminController_listReports",
+        "parameters": [
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "OPEN",
+                "DISMISSED",
+                "REMOVED"
+              ]
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Reported portfolio designs. A removed design stays in the list with status REMOVED, designAvailable false, and the saved design url."
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/design-reports/{id}/dismiss": {
+      "post": {
+        "operationId": "AdminController_dismiss",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Report dismissed and the design kept"
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/design-reports/{id}/remove": {
+      "post": {
+        "operationId": "AdminController_remove",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Reported design removed"
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/audit-logs": {
+      "get": {
+        "operationId": "AdminController_audit",
+        "parameters": [
+          {
+            "name": "action",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": "ACCOUNT_SUSPENDED",
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Administrative audit log. Each row includes actorId with actorUsername and actorName, and targetUserId with targetUsername and targetName when the action concerns a user."
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/design-reports": {
+      "post": {
+        "operationId": "DesignReportController_report",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateDesignReportDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Portfolio design reported for review"
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "tags": [
+          "design-reports"
+        ]
+      }
+    },
+    "/portfolio/{id}/portfolio": {
+      "post": {
+        "operationId": "PortfolioController_uploadPortfolio",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "file"
+                ],
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "summary": "Upload a portfolio design photo for the signed-in technician",
+        "tags": [
+          "portfolio"
+        ]
+      },
+      "get": {
+        "operationId": "PortfolioController_getPortfolio",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Designs newest first. service is null when the design has no active technician price. photos lists the stored images for that design."
+          }
+        },
+        "summary": "Public portfolio for a nail tech, including each design’s price and photos",
+        "tags": [
+          "portfolio"
+        ]
+      }
+    },
+    "/portfolio/designs/{designId}/service": {
+      "patch": {
+        "operationId": "PortfolioController_linkDesign",
+        "parameters": [
+          {
+            "name": "designId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LinkPortfolioServiceDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "summary": "Link a design to this technician’s service, or clear the price",
+        "tags": [
+          "portfolio"
+        ]
+      }
+    }
+  },
+  "info": {
+    "title": "Nail Booking API",
+    "description": "Nail booking API. Technician ids stored on appointments, availability, prices, and portfolio rows are user ids. Slot queries also accept a profile id and return the user id. Booking snapshots keep the service name, price, duration, currency, and design. Overlapping active appointments return 409.",
+    "version": "1.0.0",
+    "contact": {}
+  },
+  "tags": [],
+  "servers": [],
+  "components": {
+    "securitySchemes": {
+      "access-token": {
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "type": "http"
+      }
+    },
+    "schemas": {
+      "RegisterDto": {
+        "type": "object",
+        "properties": {
+          "username": {
+            "type": "string",
+            "example": "duy_nguyen",
+            "minLength": 4,
+            "maxLength": 20
+          },
+          "password": {
+            "type": "string",
+            "example": "StrongP@ssw0rd",
+            "minLength": 8,
+            "maxLength": 20
+          },
+          "email": {
+            "type": "string",
+            "example": "abc@gmail.com"
+          },
+          "phoneNumber": {
+            "type": "string",
+            "example": "+12025550123"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "CLIENT",
+              "NAIL_TECH"
+            ],
+            "example": "CLIENT"
+          },
+          "avatarUrl": {
+            "type": "string",
+            "example": "https://example.com/avatar.jpg"
+          }
+        },
+        "required": [
+          "username",
+          "password",
+          "email",
+          "phoneNumber",
+          "role"
+        ]
+      },
+      "TokenDto": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string",
+            "description": "Opaque token from the email"
+          }
+        },
+        "required": [
+          "token"
+        ]
+      },
+      "EmailDto": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "example": "abc@gmail.com"
+          }
+        },
+        "required": [
+          "email"
+        ]
+      },
+      "SignInDTO": {
+        "type": "object",
+        "properties": {
+          "username": {
+            "type": "string",
+            "description": "Username or email address",
+            "example": "duy_nguyen"
+          },
+          "password": {
+            "type": "string",
+            "example": "StrongP@ssw0rd"
+          }
+        },
+        "required": [
+          "username",
+          "password"
+        ]
+      },
+      "ResetPasswordDto": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string"
+          },
+          "password": {
+            "type": "string",
+            "example": "NewP@ssw0rd1"
+          }
+        },
+        "required": [
+          "token",
+          "password"
+        ]
+      },
+      "RefreshTokenDto": {
+        "type": "object",
+        "properties": {
+          "refreshToken": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "refreshToken"
+        ]
+      },
+      "UpdateMeDto": {
+        "type": "object",
+        "properties": {
+          "phoneNumber": {
+            "type": "string",
+            "example": "+12025550123"
+          },
+          "avatarUrl": {
+            "type": "string",
+            "example": "https://example.com/avatar.jpg"
+          }
+        }
+      },
+      "ProvisionAdminDto": {
+        "type": "object",
+        "properties": {
+          "username": {
+            "type": "string",
+            "example": "studio_admin"
+          },
+          "password": {
+            "type": "string",
+            "example": "StrongP@ssw0rd"
+          },
+          "email": {
+            "type": "string",
+            "example": "admin@example.com"
+          },
+          "phoneNumber": {
+            "type": "string",
+            "example": "+12025550123"
+          },
+          "avatarUrl": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "username",
+          "password",
+          "email",
+          "phoneNumber"
+        ]
+      },
+      "RoleChangeDto": {
+        "type": "object",
+        "properties": {
+          "role": {
+            "type": "string",
+            "enum": [
+              "CLIENT",
+              "NAIL_TECH",
+              "ADMIN"
+            ]
+          }
+        },
+        "required": [
+          "role"
+        ]
+      },
+      "TechnicianStatusDto": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "APPROVED",
+              "REJECTED",
+              "SUSPENDED"
+            ]
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "AccountStatusDto": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "ACTIVE",
+              "SUSPENDED",
+              "DISABLED"
+            ]
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "CreateServiceDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Service name",
+            "example": "Manicure",
+            "minLength": 2,
+            "maxLength": 50
+          },
+          "description": {
+            "type": "string",
+            "description": "Service description",
+            "example": "Manicure is cutting and shaping nails",
+            "minLength": 10,
+            "maxLength": 300
+          },
+          "durationMinutes": {
+            "type": "number",
+            "description": "Duration of the service in minutes",
+            "example": 30
+          },
+          "price": {
+            "type": "number",
+            "description": "Price of the service in USD",
+            "example": 55.5
+          },
+          "isActive": {
+            "type": "boolean",
+            "description": "Whether the service is active",
+            "example": true
+          }
+        },
+        "required": [
+          "name",
+          "durationMinutes",
+          "price",
+          "isActive"
+        ]
+      },
+      "CreateTechnicianServiceDto": {
+        "type": "object",
+        "properties": {
+          "techId": {
+            "type": "string",
+            "description": "Technician user id. Admins must send it. A nail tech may omit it and prices their own services.",
+            "example": "d47c3ff5-c0f9-48ee-83ec-8830d7f7282f"
+          },
+          "serviceId": {
+            "type": "string",
+            "description": "Catalog service this technician is pricing",
+            "example": "1413fa94-b292-4b02-8ab0-4f03942f72a9"
+          },
+          "price": {
+            "type": "number",
+            "description": "This technician’s price in US dollars",
+            "example": 85
+          },
+          "durationMinutes": {
+            "type": "number",
+            "description": "This technician’s duration in minutes",
+            "example": 75
+          }
+        },
+        "required": [
+          "serviceId",
+          "price",
+          "durationMinutes"
+        ]
+      },
+      "UpdateServiceDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Service name",
+            "example": "Manicure",
+            "minLength": 2,
+            "maxLength": 50
+          },
+          "description": {
+            "type": "string",
+            "description": "Service description",
+            "example": "Manicure is cutting and shaping nails",
+            "minLength": 10,
+            "maxLength": 300
+          },
+          "durationMinutes": {
+            "type": "number",
+            "description": "Duration of the service in minutes",
+            "example": 30
+          },
+          "price": {
+            "type": "number",
+            "description": "Price of the service in USD",
+            "example": 55.5
+          },
+          "isActive": {
+            "type": "boolean",
+            "description": "Whether the service is active",
+            "example": true
+          }
+        }
+      },
+      "SocialLinksDto": {
+        "type": "object",
+        "properties": {
+          "instagram": {
+            "type": "object",
+            "example": "https://instagram.com/mina.nails"
+          },
+          "facebook": {
+            "type": "object"
+          },
+          "tiktok": {
+            "type": "object"
+          },
+          "website": {
+            "type": "object",
+            "example": "https://minanails.example"
+          }
+        }
+      },
+      "CreateNailTechProfileDto": {
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string",
+            "description": "User Id of a nail tech FK",
+            "example": "550e8400-e29b-41d4-a716-446655440000"
+          },
+          "bio": {
+            "type": "string",
+            "description": "bio of a nail tech",
+            "example": "I am a manicurist can do acrylic",
+            "minLength": 10,
+            "maxLength": 50
+          },
+          "yearOfExp": {
+            "type": "number",
+            "description": "Year of Experience",
+            "example": 5
+          },
+          "ratingAvg": {
+            "type": "number",
+            "description": "Rating of nail tech",
+            "example": 4.5
+          },
+          "bufferMinutes": {
+            "type": "number",
+            "description": "Buffer time between appointments (minutes)",
+            "example": 15
+          },
+          "workingHours": {
+            "type": "object",
+            "description": "Weekly hours. Weekday keys accept \"09:00-17:00\" ranges. A canonical document may include week, holidays, vacations, and timeZone. A legacy { start, end } applies to every day.",
+            "example": {
+              "monday": [
+                "09:00-12:00",
+                "13:00-17:00"
+              ],
+              "tuesday": [
+                "10:00-18:00"
+              ]
+            }
+          },
+          "businessName": {
+            "type": "string",
+            "example": "Mina Nails"
+          },
+          "description": {
+            "type": "string"
+          },
+          "profilePictureUrl": {
+            "type": "string"
+          },
+          "coverImageUrl": {
+            "type": "string"
+          },
+          "specialties": {
+            "example": [
+              "gel"
+            ],
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "location": {
+            "type": "string"
+          },
+          "timeZone": {
+            "type": "string",
+            "example": "America/New_York"
+          },
+          "socialLinks": {
+            "$ref": "#/components/schemas/SocialLinksDto"
+          }
+        },
+        "required": [
+          "userId",
+          "yearOfExp",
+          "ratingAvg",
+          "bufferMinutes",
+          "workingHours"
+        ]
+      },
+      "NailPreferencesDto": {
+        "type": "object",
+        "properties": {
+          "shapes": {
+            "example": [
+              "almond",
+              "square"
+            ],
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "lengths": {
+            "example": [
+              "short",
+              "medium"
+            ],
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "colors": {
+            "example": [
+              "black",
+              "nude"
+            ],
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "notes": {
+            "type": "string",
+            "example": "Gel only, no acrylic"
+          }
+        }
+      },
+      "UpdateClientProfileDto": {
+        "type": "object",
+        "properties": {
+          "fullName": {
+            "type": "string",
+            "example": "Mina Nguyen"
+          },
+          "email": {
+            "type": "string",
+            "example": "mina@example.com"
+          },
+          "phoneNumber": {
+            "type": "string",
+            "example": "+12025550123"
+          },
+          "avatarUrl": {
+            "type": "object",
+            "example": "https://example.com/avatar.jpg"
+          },
+          "nailPreferences": {
+            "$ref": "#/components/schemas/NailPreferencesDto"
+          }
+        }
+      },
+      "FavoriteDesignDto": {
+        "type": "object",
+        "properties": {
+          "designId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "designId"
+        ]
+      },
+      "UpdateTechnicianProfileDto": {
+        "type": "object",
+        "properties": {
+          "businessName": {
+            "type": "object",
+            "example": "Mina Nails"
+          },
+          "description": {
+            "type": "object",
+            "example": "Gel, acrylic, and nail art."
+          },
+          "bio": {
+            "type": "object",
+            "example": "Ten years behind the table."
+          },
+          "profilePictureUrl": {
+            "type": "object",
+            "example": "https://example.com/profile.jpg"
+          },
+          "coverImageUrl": {
+            "type": "object",
+            "example": "https://example.com/cover.jpg"
+          },
+          "yearOfExp": {
+            "type": "number",
+            "example": 8
+          },
+          "specialties": {
+            "example": [
+              "gel",
+              "nail art"
+            ],
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "location": {
+            "type": "object",
+            "example": "Arlington, VA"
+          },
+          "timeZone": {
+            "type": "object",
+            "example": "America/New_York"
+          },
+          "socialLinks": {
+            "$ref": "#/components/schemas/SocialLinksDto"
+          },
+          "bufferMinutes": {
+            "type": "number",
+            "example": 15
+          },
+          "workingHours": {
+            "type": "object",
+            "description": "Weekly hours. Weekday keys accept \"09:00-17:00\" ranges. A canonical document may include week, holidays, vacations, and timeZone. A legacy { start, end } applies to every day. An empty day is a day off. Two ranges on one day leave a lunch gap.",
+            "example": {
+              "timeZone": "America/New_York",
+              "week": {
+                "monday": [
+                  {
+                    "start": "09:00",
+                    "end": "12:00"
+                  },
+                  {
+                    "start": "13:00",
+                    "end": "17:00"
+                  }
+                ],
+                "sunday": []
+              },
+              "holidays": [
+                {
+                  "date": "2026-12-25",
+                  "name": "Christmas"
+                }
+              ],
+              "vacations": [
+                {
+                  "startDate": "2026-12-28",
+                  "endDate": "2026-12-30"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "CreateAvailabilityDto": {
+        "type": "object",
+        "properties": {
+          "techId": {
+            "type": "string",
+            "description": "The Nail Tech's profile ID (UUID).",
+            "example": "1b2c3d4e-5678-90ab-cdef-1234567890ab"
+          },
+          "startAt": {
+            "type": "string",
+            "description": "Start time of the availability slot (ISO 8601 date string).",
+            "example": "2025-10-05T09:00:00.000Z"
+          },
+          "endAt": {
+            "type": "string",
+            "description": "End time of the availability slot (ISO 8601 date string).",
+            "example": "2025-10-05T17:00:00.000Z"
+          },
+          "status": {
+            "type": "string",
+            "description": "Status of the availability slot.",
+            "enum": [
+              "AVAILABLE",
+              "BUSY",
+              "LUNCH",
+              "ON_HOLD"
+            ],
+            "example": "AVAILABLE"
+          }
+        },
+        "required": [
+          "techId",
+          "startAt",
+          "endAt",
+          "status"
+        ]
+      },
+      "CreateAppointmentDto": {
+        "type": "object",
+        "properties": {
+          "clientId": {
+            "type": "string"
+          },
+          "techId": {
+            "type": "string"
+          },
+          "serviceId": {
+            "type": "string"
+          },
+          "startAt": {
+            "type": "string",
+            "description": "Start time of the appointment (must fit within availability)",
+            "example": "2025-10-12T10:00:00.000Z"
+          },
+          "reason": {
+            "type": "string",
+            "description": "Optional note or reason for booking (e.g., \"Full manicure with nail art\")",
+            "example": "Full manicure with nail art and cuticle treatment"
+          },
+          "portfolioImageId": {
+            "type": "string",
+            "description": "Portfolio design to book. It must belong to the technician and be linked to the selected service."
+          }
+        },
+        "required": [
+          "clientId",
+          "techId",
+          "serviceId",
+          "startAt"
+        ]
+      },
+      "DenyAppointmentDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "description": "Reason for nail tech can deny appointmnet",
+            "example": "Tech is unavailable at this time "
+          }
+        },
+        "required": [
+          "reason"
+        ]
+      },
+      "CancelAppointmentDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "example": "I need a different day"
+          }
+        }
+      },
+      "RescheduleAppointmentDto": {
+        "type": "object",
+        "properties": {
+          "startAt": {
+            "type": "string",
+            "example": "2026-12-22T15:00:00.000Z"
+          }
+        },
+        "required": [
+          "startAt"
+        ]
+      },
+      "CreateNotificationDto": {
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string",
+            "example": "user-123",
+            "description": "User ID receiving the notification"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "PORTFOLIO_UPLOAD",
+              "APPOINTMENT_CREATED",
+              "APPOINTMENT_CONFIRMED",
+              "APPOINTMENT_DENIED",
+              "GENERAL",
+              "APPOINTMENT_CHECKED_IN",
+              "APPOINTMENT_CANCELLED",
+              "APPOINTMENT_NO_SHOW",
+              "APPOINTMENT_RESCHEDULED"
+            ],
+            "description": "Type of the notification"
+          },
+          "title": {
+            "type": "string",
+            "example": "New appointment booked",
+            "description": "Notification title"
+          },
+          "body": {
+            "type": "string",
+            "example": "Client John booked an appointment"
+          }
+        },
+        "required": [
+          "userId",
+          "type",
+          "title"
+        ]
+      },
+      "AdminNoteDto": {
+        "type": "object",
+        "properties": {
+          "note": {
+            "type": "string",
+            "example": "Portfolio did not match the application"
+          }
+        }
+      },
+      "CreateCategoryDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "example": "Gel"
+          },
+          "description": {
+            "type": "string",
+            "example": "Gel manicure and extensions"
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "UpdateCategoryDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "example": "Gel nails"
+          },
+          "description": {
+            "type": "string"
+          },
+          "isActive": {
+            "type": "boolean"
+          }
+        }
+      },
+      "AssignCategoryDto": {
+        "type": "object",
+        "properties": {
+          "categoryId": {
+            "type": "object",
+            "nullable": true,
+            "example": "550e8400-e29b-41d4-a716-446655440000"
+          }
+        },
+        "required": [
+          "categoryId"
+        ]
+      },
+      "CreateDesignReportDto": {
+        "type": "object",
+        "properties": {
+          "designId": {
+            "type": "string",
+            "example": "550e8400-e29b-41d4-a716-446655440000"
+          },
+          "reason": {
+            "type": "string",
+            "example": "This photo is not a nail design."
+          }
+        },
+        "required": [
+          "designId",
+          "reason"
+        ]
+      },
+      "LinkPortfolioServiceDto": {
+        "type": "object",
+        "properties": {
+          "technicianServiceId": {
+            "type": "object",
+            "nullable": true,
+            "description": "Technician service to show on this design. Null leaves the design unpriced.",
+            "example": "8f14e45e-ceea-467a-9a36-dedd4bf1d7f1"
+          }
+        },
+        "required": [
+          "technicianServiceId"
+        ]
+      }
+    }
+  }
+}

@@ -294,6 +294,37 @@ describe('client, technician, and administrator journeys', () => {
       .set('Authorization', `Bearer ${adminAccess}`)
       .expect(200);
 
+    const secondUpload = await request(server)
+      .post(`/portfolio/${techId}/portfolio`)
+      .set('Authorization', `Bearer ${techAccess}`)
+      .attach('file', jpeg, 'second.jpg')
+      .expect(201);
+    const secondDesignId = textField(secondUpload.body, 'id');
+    const secondReport = await request(server)
+      .post('/design-reports')
+      .set('Authorization', `Bearer ${clientAccess}`)
+      .send({
+        designId: secondDesignId,
+        reason: 'This photo is not a nail design.',
+      })
+      .expect(201);
+    await request(server)
+      .post(
+        `/admin/design-reports/${textField(secondReport.body, 'id')}/remove`,
+      )
+      .set('Authorization', `Bearer ${adminAccess}`)
+      .expect(200);
+    const remainingReports = await request(server)
+      .get('/admin/design-reports')
+      .set('Authorization', `Bearer ${adminAccess}`)
+      .expect(200);
+    const removedRow = asArray(remainingReports.body, 'data').find(
+      (row) => textField(row, 'portfolioImageId') === secondDesignId,
+    );
+    expect(textField(removedRow, 'status')).toBe('REMOVED');
+    expect(record(removedRow).designAvailable).toBe(false);
+    expect(textField(removedRow, 'designUrl').length).toBeGreaterThan(0);
+
     const category = await request(server)
       .post('/admin/service-categories')
       .set('Authorization', `Bearer ${adminAccess}`)
@@ -324,6 +355,7 @@ describe('client, technician, and administrator journeys', () => {
         'ADMIN_PROVISIONED',
         'TECHNICIAN_APPROVED',
         'DESIGN_REPORT_DISMISSED',
+        'DESIGN_REMOVED',
         'CATEGORY_CREATED',
       ]),
     );
@@ -334,6 +366,16 @@ describe('client, technician, and administrator journeys', () => {
       (row) => textField(row, 'action') === 'ADMIN_PROVISIONED',
     );
     expect(textField(provisioned, 'actorId')).toBe(adminId);
+    expect(textField(provisioned, 'actorUsername')).toBe('admin_maya');
+    expect(textField(provisioned, 'actorName')).toBe('admin_maya');
+    const approvedTech = asArray(audits.body, 'data').find(
+      (row) =>
+        textField(row, 'action') === 'TECHNICIAN_APPROVED' &&
+        textField(row, 'targetUserId') === techId,
+    );
+    expect(textField(approvedTech, 'actorUsername')).toBe('admin_maya');
+    expect(textField(approvedTech, 'targetUsername')).toBe('tech_maya');
+    expect(textField(approvedTech, 'targetName')).toBe('Maya Nails');
 
     await request(server)
       .post('/auth/logout')

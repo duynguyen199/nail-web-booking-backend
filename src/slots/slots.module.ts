@@ -1,10 +1,10 @@
 import { Module } from '@nestjs/common';
-import { SlotsService } from './slots.service';
+import { SchedulingModule } from 'src/scheduling/scheduling.module';
 import { SlotsController } from './slots.controller';
-import { PrismaModule } from 'src/prisma/prisma.module';
+import { SlotsService } from './slots.service';
 
 @Module({
-  imports: [PrismaModule],
+  imports: [SchedulingModule],
   providers: [SlotsService],
   controllers: [SlotsController],
 })

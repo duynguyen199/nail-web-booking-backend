@@ -1,5 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { PrismaService } from 'src/prisma/prisma.service';
+import { ScheduleService } from 'src/scheduling/schedule.service';
 import { SlotsService } from './slots.service';
 
 describe('SlotsService', () => {
@@ -7,7 +7,10 @@ describe('SlotsService', () => {
 
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
-      providers: [SlotsService, { provide: PrismaService, useValue: {} }],
+      providers: [
+        SlotsService,
+        { provide: ScheduleService, useValue: { availableSlots: jest.fn() } },
+      ],
     }).compile();
 
     service = module.get<SlotsService>(SlotsService);

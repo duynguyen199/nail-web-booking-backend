@@ -91,7 +91,7 @@ describe('Image integration', () => {
     const databaseUrl = recreateDisposableDatabase(DATABASE_NAME);
     process.env.DATABASE_URL = databaseUrl;
     execFileSync('pnpm', ['exec', 'prisma', 'migrate', 'deploy'], {
-      cwd: '/workspace',
+      cwd: process.cwd(),
       env: { ...process.env, DATABASE_URL: databaseUrl },
       stdio: 'inherit',
     });

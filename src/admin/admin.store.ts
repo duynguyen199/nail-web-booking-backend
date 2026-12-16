@@ -60,6 +60,9 @@ export interface AdminStore {
     portfolioImageId: string;
     reporterId: string;
     reason: string;
+    designUrl: string;
+    designKey: string;
+    techId: string;
   }): Promise<ReportRow>;
   findReport(id: string): Promise<ReportRow | null>;
   listReports(
@@ -71,6 +74,7 @@ export interface AdminStore {
     status: Exclude<ReportStatus, 'OPEN'>,
     resolverId: string,
   ): Promise<ReportRow>;
+  resolveOpenReports(designId: string, resolverId: string): Promise<void>;
   deleteDesign(id: string): Promise<DesignFiles>;
   writeAudit(entry: {
     actorId: string;

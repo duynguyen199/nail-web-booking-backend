@@ -30,4 +30,13 @@ export class CreateAppointmentDto {
   @IsOptional()
   @IsString()
   reason?: string;
+
+  @IsOptional()
+  @IsUUID()
+  @ApiProperty({
+    required: false,
+    description:
+      'Portfolio design to book. It must belong to the technician and be linked to the selected service.',
+  })
+  portfolioImageId?: string;
 }

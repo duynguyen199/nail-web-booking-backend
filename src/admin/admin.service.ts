@@ -205,6 +205,9 @@ export class AdminService {
       portfolioImageId: designId,
       reporterId,
       reason: reason.trim(),
+      designUrl: design.url,
+      designKey: design.key,
+      techId: design.techId,
     });
     await this.audit(
       reporterId,
@@ -245,12 +248,13 @@ export class AdminService {
   ): Promise<{ reportId: string; designId: string }> {
     const report = await this.requireOpenReport(reportId);
     const design = await this.store.findDesign(report.portfolioImageId);
+    await this.store.resolveOpenReports(report.portfolioImageId, actorId);
     await this.store.writeAudit({
       actorId,
       action: 'DESIGN_REMOVED',
       targetType: 'PortfolioImage',
       targetId: report.portfolioImageId,
-      metadata: { reportId },
+      metadata: { reportId, techId: design?.techId ?? report.techId },
     });
     if (design) {
       const files = await this.store.deleteDesign(design.id);
