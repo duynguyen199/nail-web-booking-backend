@@ -3,6 +3,11 @@ export interface NailPreferences {
   lengths: string[];
   colors: string[];
   notes: string | null;
+  location: string | null;
+  budget: string | null;
+  occasion: string | null;
+  style: string | null;
+  finish: string | null;
 }
 
 export interface SocialLinks {
@@ -111,6 +116,11 @@ export const EMPTY_PREFERENCES: NailPreferences = {
   lengths: [],
   colors: [],
   notes: null,
+  location: null,
+  budget: null,
+  occasion: null,
+  style: null,
+  finish: null,
 };
 
 export const EMPTY_SOCIAL_LINKS: SocialLinks = {

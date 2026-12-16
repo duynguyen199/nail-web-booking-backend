@@ -44,6 +44,35 @@ export interface ImageStore {
     ownerId: string,
     purpose: ImagePurpose,
   ): Promise<StoredRow[]>;
+  setPhotoOrder(photoIds: string[]): Promise<void>;
+  hasInspirationShare(imageId: string, technicianId: string): Promise<boolean>;
+  pageForOwnerPurpose(
+    ownerId: string,
+    purpose: ImagePurpose,
+    skip: number,
+    take: number,
+  ): Promise<{ rows: StoredRow[]; total: number }>;
+  findAccount(id: string): Promise<{
+    id: string;
+    role: 'CLIENT' | 'NAIL_TECH' | 'ADMIN';
+    accountStatus: 'ACTIVE' | 'SUSPENDED' | 'DISABLED';
+    technicianStatus: 'PENDING' | 'APPROVED' | 'REJECTED' | 'SUSPENDED' | null;
+  } | null>;
+  saveInspirationShare(input: {
+    imageId: string;
+    ownerId: string;
+    technicianId: string;
+  }): Promise<{ id: string; technicianId: string; createdAt: Date }>;
+  revokeInspirationShare(
+    imageId: string,
+    ownerId: string,
+    technicianId: string,
+  ): Promise<void>;
+  pageSharedInspiration(
+    technicianId: string,
+    skip: number,
+    take: number,
+  ): Promise<{ rows: StoredRow[]; total: number }>;
   deleteImage(id: string): Promise<void>;
   referencedKeys(): Promise<Array<{ bucket: string | null; key: string }>>;
   notifyPortfolioUpload(userId: string): Promise<void>;

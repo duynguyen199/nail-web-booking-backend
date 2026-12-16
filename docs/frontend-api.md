@@ -23,7 +23,7 @@ Register with `POST /auth/register` or `POST /auth/signup`. The same body works 
 
 ## Authenticator enrollment and sign-in
 
-Codes are 6 digits from an RFC 6238 authenticator (SHA1, 30-second period). The server accepts the previous, current, and next step. `otpauthUrl` uses the issuer `NailBooking` and the account username. Show the secret once, from `secret` or by letting the user scan `otpauthUrl`. Do not store the secret in the browser after enrollment. An `mfaToken` expires after 5 minutes and cannot be sent as an access token.
+Authenticator codes are 6 digits from an RFC 6238 authenticator (SHA1, 30-second period). The server accepts the previous, current, and next step. Recovery codes are separate: eight single-use codes in the form `AB2CD-EF3GH`, returned only by enrollment and regeneration, and stored as hashes. `otpauthUrl` uses the issuer `NailBooking` and the account username. Show the secret once, from `secret` or by letting the user scan `otpauthUrl`. Do not store the secret in the browser after enrollment. An `mfaToken` expires after 5 minutes and cannot be sent as an access token.
 
 `user.mfaEnabled` is `true` after enrollment. Administrators must enroll when `ADMIN_MFA_REQUIRED=true`, and in production unless that variable is `false`. Technicians and clients enroll only if they choose to.
 
@@ -40,14 +40,15 @@ Codes are 6 digits from an RFC 6238 authenticator (SHA1, 30-second period). The 
 }
 ```
 
-The user adds the account to an authenticator app, then `POST /auth/mfa/enable` with `{ "mfaToken", "code" }`. A correct code returns the normal session:
+The user adds the account to an authenticator app, then `POST /auth/mfa/enable` with `{ "mfaToken", "code" }`. A correct code returns the normal session plus eight single-use recovery codes. Show the codes once and do not expect a later read endpoint to return them:
 
 ```json
 {
   "accessToken": "access-token",
   "refreshToken": "refresh-token",
   "expiresIn": 900,
-  "user": { "id": "user-id", "role": "ADMIN", "mfaEnabled": true }
+  "user": { "id": "user-id", "role": "ADMIN", "mfaEnabled": true },
+  "recoveryCodes": ["AB2CD-EF3GH", "JK4LM-NP5QR"]
 }
 ```
 
@@ -61,23 +62,43 @@ The user adds the account to an authenticator app, then `POST /auth/mfa/enable` 
 { "mfaRequired": true, "mfaToken": "challenge-token" }
 ```
 
-`POST /auth/mfa/verify` with `{ "mfaToken", "code" }` returns the same session shape as enrollment. A wrong code returns 401 `{ "message": "Invalid authenticator code" }`. An expired challenge returns 401 `{ "message": "Invalid authenticator token" }`. Start again at `POST /auth/signin`.
+`POST /auth/mfa/verify` with `{ "mfaToken", "code" }` returns the same session shape as enrollment, without a new `recoveryCodes` list. `code` may be the six-digit authenticator code or one unused recovery code such as `AB2CD-EF3GH`. A recovery code is accepted once. Using it again returns 401 `{ "message": "Invalid authenticator code" }`. An expired challenge returns 401 `{ "message": "Invalid authenticator token" }`. Start again at `POST /auth/signin`.
+
+`POST /auth/mfa/recovery-codes` with the access token and `{ "password", "code" }` deletes every previous recovery code and returns `{ "recoveryCodes": ["....."] }`. `code` is the current authenticator code or one unused recovery code. A wrong password or code returns 401 `{ "message": "Invalid password or authenticator code" }`. This route is limited separately from email recovery, at 8 attempts per 15 minutes per client address (`AUTH_MFA_RECOVERY_MAX`).
 
 ### Optional client and technician enrollment
 
 Sign in normally first. The response includes `accessToken` while `mfaEnabled` is false. Then `POST /auth/mfa/setup` with `Authorization: Bearer <accessToken>` returns `{ "mfaToken", "secret", "otpauthUrl" }`. Finish with `POST /auth/mfa/enable` as above. Calling setup again after enrollment returns 400 `{ "message": "Authenticator is already enabled" }`.
 
-`POST /auth/mfa/disable` with the access token and `{ "password", "code" }` turns MFA off and revokes every session for that user. The response is the public user with `mfaEnabled: false`. The user must sign in again. An administrator returns 403 `{ "message": "Administrators must keep MFA enabled" }` while administrator MFA is required. A wrong password or code returns 401 `{ "message": "Invalid password or authenticator code" }`.
+`POST /auth/mfa/disable` with the access token and `{ "password", "code" }` turns MFA off, deletes recovery codes, and revokes every session for that user. `code` may be the authenticator code or an unused recovery code. The response is the public user with `mfaEnabled: false`. The user must sign in again. An administrator returns 403 `{ "message": "Administrators must keep MFA enabled" }` while administrator MFA is required. A wrong password or code returns 401 `{ "message": "Invalid password or authenticator code" }`.
 
 ### Account recovery
 
-`POST /auth/forgot-password` with `{ "email" }` returns 204 whether or not the email exists. The message contains a link to `APP_PUBLIC_URL/reset-password?token=...`. The token expires after one hour. `POST /auth/reset-password` with `{ "token", "password" }` returns 204. An invalid or used token returns 401.
+`POST /auth/forgot-password` with `{ "email" }` returns 204 whether or not the email exists. The message contains a link to `APP_PUBLIC_URL/reset-password?token=...`. The token expires after one hour. `POST /auth/reset-password` with `{ "token", "password" }` returns 204, revokes refresh sessions, and leaves MFA enabled. The authenticator secret and unused recovery codes stay valid, so the next sign-in still returns `mfaRequired`. An invalid or used token returns 401.
+
+Changing the client email with `PATCH /profiles/me/client` stores the address in lowercase. When the address is different, `emailVerifiedAt` is cleared and `emailVerified` becomes false. The request does not send a verification message and does not change MFA. Call `POST /auth/resend-verification` with the new address, then `POST /auth/verify-email`. Until that succeeds, sign-in returns 403 `{ "message": "Email is not verified" }`. Profile fields that the request omits, including `fullName` and the other preference keys, stay as they were. A preference object is merged: omitted keys are kept, and a key that is sent replaces only that key.
 
 `POST /auth/resend-verification` with `{ "email" }` returns 204. `POST /auth/verify-email` with `{ "token" }` returns the public user. An unverified account that tries to sign in receives 403 `{ "message": "Email is not verified" }`.
 
 Sign-in is limited to 30 attempts per 15 minutes per client address. Verification, resend, forgot-password, and reset-password share a limit of 8 attempts per 15 minutes. Both return 429 `{ "message": "Too many requests" }`. The address is the connection address, not `X-Forwarded-For`.
 
-A suspended or disabled account receives 403 `{ "message": "Account is not active" }` from sign-in, refresh, and routes that require the access token. A code that is not 6 digits returns 400 with the validation message list.
+A suspended or disabled account receives 403 `{ "message": "Account is not active" }` from sign-in, refresh, and routes that require the access token. `POST /auth/mfa/enable` still requires a 6-digit authenticator code. `POST /auth/mfa/verify`, `POST /auth/mfa/disable`, and `POST /auth/mfa/recovery-codes` accept either that code or an 11-character recovery code.
+
+## Designs, inspiration, offerings, and discovery
+
+`GET /portfolio/{techUserId}/portfolio` stays public and now returns only designs that are published, public, and not deleted. A new upload is published and public, so existing portfolios stay visible. Draft, private, and archived designs are returned by `GET /designs/mine` with the technician’s access token. The technician Looks screen needs that route to show drafts.
+
+`PATCH /designs/{id}` updates `name`, `description`, `shape`, `length`, `colors`, `technique`, `finish`, `style`, `occasion`, `publication` (`DRAFT`, `PUBLISHED`, `ARCHIVED`), and `audience` (`PUBLIC`, `PRIVATE`). Shape, length, colors, technique, finish, style, and occasion are stored lowercase. `POST /designs/{id}/publish` and `POST /designs/{id}/archive` set the publication. `DELETE /designs/{id}` sets `deletedAt` and hides the design. The row stays so an appointment can keep `portfolioImageId`; the booked price, duration, and service name are not rewritten.
+
+`PATCH /designs/{id}/photos` takes `{ "photoIds": ["..."], "coverPhotoId": "..." }`. `photoIds` must list every photo on that design once, in display order. The cover updates `url` and `key` on the design, which is how the existing cover check keeps working. Another technician receives 403.
+
+`GET /designs` is public. Query `color`, `shape`, `length`, and `category` combine with AND. `category` matches the catalog service name or its category name. `sort` is `newest` (default), `oldest`, `price_asc`, or `price_desc`. `page` defaults to 1 and `limit` defaults to 12, with a maximum of 50. The body is `{ data, total, page, limit, totalPages }`. Only published public designs are included.
+
+`GET /images/inspiration?page&limit` lists the signed-in client’s private inspiration images, newest first. The same rows are stored for every device. `POST /images/{id}/shares` with `{ "technicianId" }` grants that approved technician access. The object stays `PRIVATE`; it is not given a public URL. `GET /images/inspiration/shared` lists images shared with the signed-in technician. `DELETE /images/{id}/shares/{technicianId}` revokes that grant. Another client, or a technician who was not selected, receives 403 on `GET /images/{id}` and `GET /images/{id}/content`.
+
+`PATCH /services/technician/{id}` changes that technician’s `price`, `durationMinutes`, or `isActive`. `DELETE /services/technician/{id}` unlinks designs and removes the offering. Appointment rows keep the snapshotted `serviceName`, `price`, and `durationMinutes`. Creating, updating, or deleting a catalog `Service` stays administrator-only.
+
+`nailPreferences` accepts `shapes`, `lengths`, `colors`, `notes`, `location`, `budget`, `occasion`, `style`, and `finish`. Omitted preference keys and the rest of the profile are preserved.
 
 Roles are `CLIENT`, `NAIL_TECH`, and `ADMIN`. A technician is bookable only when `accountStatus` is `ACTIVE` and `technicianStatus` is `APPROVED`.
 
@@ -1567,7 +1588,7 @@ Request (application/json):
 - `email` (string, optional)
 - `phoneNumber` (string, optional)
 - `avatarUrl` (object, optional)
-- `nailPreferences` (object, optional)
+- `nailPreferences` (object, optional) — `shapes`, `lengths`, `colors`, `notes`, `location`, `budget`, `occasion`, `style`, `finish`. Omitted keys are kept.
 
 Responses:
 
@@ -2229,7 +2250,7 @@ Responses:
 - `email` (string, optional)
 - `phoneNumber` (string, optional)
 - `avatarUrl` (object, optional)
-- `nailPreferences` (object, optional)
+- `nailPreferences` (object, optional) — merged with the saved preference object. Keys: `shapes`, `lengths`, `colors`, `notes`, `location`, `budget`, `occasion`, `style`, `finish`.
 
 ### UpdateMeDto
 

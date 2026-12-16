@@ -1,4 +1,5 @@
 import {
+  Body,
   Controller,
   Delete,
   Get,
@@ -6,6 +7,7 @@ import {
   Param,
   ParseUUIDPipe,
   Post,
+  Query,
   Req,
   Res,
   UploadedFile,
@@ -31,6 +33,7 @@ import {
   ImageUploadExceptionFilter,
 } from './image.upload';
 import { OptionalJwtAuthGuard } from './optional-jwt.guard';
+import { ImagePageQuery, ShareInspirationDto } from './dto/inspiration.dto';
 
 interface MaybeUserRequest extends Request {
   user?: PublicUser;
@@ -114,6 +117,38 @@ export class ImageController {
     return this.images.uploadInspiration(req.user.id, fileBuffer(file));
   }
 
+  @Get('inspiration/shared')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth('access-token')
+  @ApiOkResponse({
+    description:
+      'Private inspiration images a client shared with this technician',
+  })
+  sharedInspiration(
+    @Req() req: AuthenticatedRequest,
+    @Query() query: ImagePageQuery,
+  ) {
+    return this.images.listSharedInspiration(
+      req.user.id,
+      query.page,
+      query.limit,
+    );
+  }
+
+  @Get('inspiration')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth('access-token')
+  @ApiOkResponse({
+    description:
+      'The signed-in client’s private inspiration gallery. The same rows are returned on every device.',
+  })
+  inspiration(
+    @Req() req: AuthenticatedRequest,
+    @Query() query: ImagePageQuery,
+  ) {
+    return this.images.listInspiration(req.user.id, query.page, query.limit);
+  }
+
   @Post('appointments/:appointmentId')
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth('access-token')
@@ -144,6 +179,36 @@ export class ImageController {
   })
   cleanup() {
     return this.images.cleanupOrphanedUploads();
+  }
+
+  @Post(':id/shares')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth('access-token')
+  @ApiOkResponse({
+    description:
+      'Shares a private inspiration image with one approved technician. The file stays private.',
+  })
+  shareInspiration(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ShareInspirationDto,
+  ) {
+    return this.images.shareInspiration(req.user.id, id, dto.technicianId);
+  }
+
+  @Delete(':id/shares/:technicianId')
+  @HttpCode(204)
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth('access-token')
+  @ApiOkResponse({
+    description: 'Technician access to this inspiration image removed',
+  })
+  revokeInspiration(
+    @Req() req: AuthenticatedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('technicianId', ParseUUIDPipe) technicianId: string,
+  ) {
+    return this.images.revokeInspirationShare(req.user.id, id, technicianId);
   }
 
   @Post(':id')

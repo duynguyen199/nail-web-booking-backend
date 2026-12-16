@@ -175,6 +175,131 @@
         ]
       }
     },
+    "/auth/mfa/setup": {
+      "post": {
+        "operationId": "AuthController_beginMfa",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/auth/mfa/enable": {
+      "post": {
+        "operationId": "AuthController_enableMfa",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MfaCodeDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/auth/mfa/verify": {
+      "post": {
+        "operationId": "AuthController_verifyMfa",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VerifyMfaDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Session issued after a valid authenticator code or an unused recovery code. A recovery code works once."
+          }
+        },
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/auth/mfa/recovery-codes": {
+      "post": {
+        "operationId": "AuthController_regenerateRecoveryCodes",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegenerateRecoveryCodesDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Replaces every recovery code. The new codes are returned once. Requires the password and a current authenticator or unused recovery code."
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/auth/mfa/disable": {
+      "post": {
+        "operationId": "AuthController_disableMfa",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DisableMfaDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/auth/refresh": {
       "post": {
         "operationId": "AuthController_refresh",
@@ -601,6 +726,70 @@
             }
           }
         },
+        "tags": [
+          "services"
+        ]
+      }
+    },
+    "/services/technician/{id}": {
+      "patch": {
+        "operationId": "ServicesController_updateTechnicianService",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateTechnicianServiceDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updates this technician’s price, duration, or whether the offering is active. Existing appointment prices stay as booked."
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "tags": [
+          "services"
+        ]
+      },
+      "delete": {
+        "operationId": "ServicesController_removeTechnicianService",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Removes the technician offering and unlinks designs. Booked appointment prices are not rewritten."
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
         "tags": [
           "services"
         ]
@@ -1684,6 +1873,80 @@
         "tags": [
           "images"
         ]
+      },
+      "get": {
+        "operationId": "ImageController_inspiration",
+        "parameters": [
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": 1,
+              "type": "number"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": 12,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The signed-in client’s private inspiration gallery. The same rows are returned on every device."
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "tags": [
+          "images"
+        ]
+      }
+    },
+    "/images/inspiration/shared": {
+      "get": {
+        "operationId": "ImageController_sharedInspiration",
+        "parameters": [
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": 1,
+              "type": "number"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": 12,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Private inspiration images a client shared with this technician"
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "tags": [
+          "images"
+        ]
       }
     },
     "/images/appointments/{appointmentId}": {
@@ -1740,6 +2003,80 @@
         "responses": {
           "200": {
             "description": "Deletes unreferenced uploads in the managed prefixes after the grace period"
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "tags": [
+          "images"
+        ]
+      }
+    },
+    "/images/{id}/shares": {
+      "post": {
+        "operationId": "ImageController_shareInspiration",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShareInspirationDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Shares a private inspiration image with one approved technician. The file stays private."
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "tags": [
+          "images"
+        ]
+      }
+    },
+    "/images/{id}/shares/{technicianId}": {
+      "delete": {
+        "operationId": "ImageController_revokeInspiration",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "technicianId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Technician access to this inspiration image removed"
           }
         },
         "security": [
@@ -2591,6 +2928,275 @@
           "portfolio"
         ]
       }
+    },
+    "/designs/mine": {
+      "get": {
+        "operationId": "DesignController_mine",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Draft, private, published, and archived designs. Deleted designs are omitted."
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "summary": "Designs owned by the signed-in technician, including drafts",
+        "tags": [
+          "designs"
+        ]
+      }
+    },
+    "/designs": {
+      "get": {
+        "operationId": "DesignController_explore",
+        "parameters": [
+          {
+            "name": "color",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": "nude",
+              "type": "string"
+            }
+          },
+          {
+            "name": "shape",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": "almond",
+              "type": "string"
+            }
+          },
+          {
+            "name": "length",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": "medium",
+              "type": "string"
+            }
+          },
+          {
+            "name": "category",
+            "required": false,
+            "in": "query",
+            "description": "Catalog service name or service category name",
+            "schema": {
+              "example": "Gel",
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": 1,
+              "type": "number"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": 12,
+              "type": "number"
+            }
+          },
+          {
+            "name": "sort",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": "newest",
+              "type": "string",
+              "enum": [
+                "newest",
+                "oldest",
+                "price_asc",
+                "price_desc"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Published public designs. color, shape, length, and category combine with AND. Sort is newest, oldest, price_asc, or price_desc."
+          }
+        },
+        "summary": "Public design discovery",
+        "tags": [
+          "designs"
+        ]
+      }
+    },
+    "/designs/{id}": {
+      "patch": {
+        "operationId": "DesignController_update",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateDesignDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "summary": "Update design details or visibility",
+        "tags": [
+          "designs"
+        ]
+      },
+      "delete": {
+        "operationId": "DesignController_remove",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Soft-deletes the design. Appointment price snapshots and the design link stay in place."
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "summary": "Hide a design without removing appointment history",
+        "tags": [
+          "designs"
+        ]
+      }
+    },
+    "/designs/{id}/publish": {
+      "post": {
+        "operationId": "DesignController_publish",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "summary": "Publish a design",
+        "tags": [
+          "designs"
+        ]
+      }
+    },
+    "/designs/{id}/archive": {
+      "post": {
+        "operationId": "DesignController_archive",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "summary": "Archive a design",
+        "tags": [
+          "designs"
+        ]
+      }
+    },
+    "/designs/{id}/photos": {
+      "patch": {
+        "operationId": "DesignController_reorder",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReorderPhotosDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "summary": "Reorder design photos and choose the cover",
+        "tags": [
+          "designs"
+        ]
+      }
     }
   },
   "info": {
@@ -2710,6 +3316,73 @@
         "required": [
           "token",
           "password"
+        ]
+      },
+      "MfaCodeDto": {
+        "type": "object",
+        "properties": {
+          "mfaToken": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string",
+            "example": "123456"
+          }
+        },
+        "required": [
+          "mfaToken",
+          "code"
+        ]
+      },
+      "VerifyMfaDto": {
+        "type": "object",
+        "properties": {
+          "mfaToken": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string",
+            "example": "AB2CD-EF3GH",
+            "description": "Authenticator code or a single-use recovery code"
+          }
+        },
+        "required": [
+          "mfaToken",
+          "code"
+        ]
+      },
+      "RegenerateRecoveryCodesDto": {
+        "type": "object",
+        "properties": {
+          "password": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string",
+            "example": "123456",
+            "description": "Current authenticator code or an unused recovery code"
+          }
+        },
+        "required": [
+          "password",
+          "code"
+        ]
+      },
+      "DisableMfaDto": {
+        "type": "object",
+        "properties": {
+          "password": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string",
+            "example": "123456",
+            "description": "Authenticator code or a single-use recovery code"
+          }
+        },
+        "required": [
+          "password",
+          "code"
         ]
       },
       "RefreshTokenDto": {
@@ -2885,6 +3558,23 @@
           "durationMinutes"
         ]
       },
+      "UpdateTechnicianServiceDto": {
+        "type": "object",
+        "properties": {
+          "price": {
+            "type": "number",
+            "example": 90
+          },
+          "durationMinutes": {
+            "type": "number",
+            "example": 90
+          },
+          "isActive": {
+            "type": "boolean",
+            "example": false
+          }
+        }
+      },
       "UpdateServiceDto": {
         "type": "object",
         "properties": {
@@ -3058,6 +3748,26 @@
           "notes": {
             "type": "string",
             "example": "Gel only, no acrylic"
+          },
+          "location": {
+            "type": "string",
+            "example": "Arlington, VA"
+          },
+          "budget": {
+            "type": "string",
+            "example": "50-100"
+          },
+          "occasion": {
+            "type": "string",
+            "example": "wedding"
+          },
+          "style": {
+            "type": "string",
+            "example": "minimal"
+          },
+          "finish": {
+            "type": "string",
+            "example": "gloss"
           }
         }
       },
@@ -3327,6 +4037,18 @@
           "title"
         ]
       },
+      "ShareInspirationDto": {
+        "type": "object",
+        "properties": {
+          "technicianId": {
+            "type": "string",
+            "description": "Approved technician user id"
+          }
+        },
+        "required": [
+          "technicianId"
+        ]
+      },
       "AdminNoteDto": {
         "type": "object",
         "properties": {
@@ -3409,6 +4131,87 @@
         },
         "required": [
           "technicianServiceId"
+        ]
+      },
+      "UpdateDesignDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "example": "Soft almond set"
+          },
+          "description": {
+            "type": "string",
+            "example": "Nude gel with a chrome tip"
+          },
+          "shape": {
+            "type": "string",
+            "example": "almond"
+          },
+          "length": {
+            "type": "string",
+            "example": "medium"
+          },
+          "colors": {
+            "example": [
+              "nude",
+              "chrome"
+            ],
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "technique": {
+            "type": "string",
+            "example": "gel"
+          },
+          "finish": {
+            "type": "string",
+            "example": "gloss"
+          },
+          "style": {
+            "type": "string",
+            "example": "minimal"
+          },
+          "occasion": {
+            "type": "string",
+            "example": "wedding"
+          },
+          "publication": {
+            "type": "string",
+            "enum": [
+              "DRAFT",
+              "PUBLISHED",
+              "ARCHIVED"
+            ]
+          },
+          "audience": {
+            "type": "string",
+            "enum": [
+              "PUBLIC",
+              "PRIVATE"
+            ]
+          }
+        }
+      },
+      "ReorderPhotosDto": {
+        "type": "object",
+        "properties": {
+          "photoIds": {
+            "description": "Every photo on the design, in the order to display",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "coverPhotoId": {
+            "type": "string",
+            "description": "Photo that becomes the design cover. Defaults to the current cover."
+          }
+        },
+        "required": [
+          "photoIds"
         ]
       }
     }

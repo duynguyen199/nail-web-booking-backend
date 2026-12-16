@@ -104,6 +104,16 @@ export interface AuthDatabase {
   adminAuditLog: {
     create(args: { data: AuditCreate }): Promise<unknown>;
   };
+  mfaRecoveryCode: {
+    deleteMany(args: { where: { userId: string } }): Promise<{ count: number }>;
+    createMany(args: {
+      data: Array<{ userId: string; codeHash: string }>;
+    }): Promise<{ count: number }>;
+    updateMany(args: {
+      where: { userId: string; codeHash: string; usedAt: null };
+      data: { usedAt: Date };
+    }): Promise<{ count: number }>;
+  };
 }
 
 export interface AuditCreate {

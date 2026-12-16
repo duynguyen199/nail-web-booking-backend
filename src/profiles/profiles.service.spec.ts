@@ -65,11 +65,42 @@ describe('ProfilesService', () => {
     expect(saved.nailPreferences.shapes).toEqual(['almond']);
     expect(saved.emailVerified).toBe(true);
 
+    const account = client as ProfileUser & {
+      mfaEnabled?: boolean;
+      mfaSecret?: string | null;
+    };
+    account.mfaEnabled = true;
+    account.mfaSecret = 'stored-secret';
     const changed = await service.updateClientProfile(client.id, {
       email: 'New@Example.com',
     });
     expect(changed.email).toBe('new@example.com');
     expect(changed.emailVerified).toBe(false);
+    expect(changed.fullName).toBe('Mina Nguyen');
+    expect(changed.nailPreferences.shapes).toEqual(['almond']);
+    expect(changed.nailPreferences.notes).toBe('Gel only');
+    expect(account.mfaEnabled).toBe(true);
+    expect(account.mfaSecret).toBe('stored-secret');
+
+    const preferences = await service.updateClientProfile(client.id, {
+      nailPreferences: {
+        location: 'Arlington',
+        budget: '50-100',
+        occasion: 'wedding',
+        style: 'minimal',
+        finish: 'gloss',
+      },
+    });
+    expect(preferences.nailPreferences).toMatchObject({
+      shapes: ['almond'],
+      notes: 'Gel only',
+      location: 'Arlington',
+      budget: '50-100',
+      occasion: 'wedding',
+      style: 'minimal',
+      finish: 'gloss',
+    });
+    expect(preferences.fullName).toBe('Mina Nguyen');
 
     const favorited = await service.addFavoriteDesign(client.id, 'design-1');
     await service.addFavoriteDesign(client.id, 'design-1');

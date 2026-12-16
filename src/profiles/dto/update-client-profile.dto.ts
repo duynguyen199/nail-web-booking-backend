@@ -43,6 +43,36 @@ export class NailPreferencesDto {
   @MaxLength(300)
   @ApiPropertyOptional({ example: 'Gel only, no acrylic' })
   notes?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  @ApiPropertyOptional({ example: 'Arlington, VA' })
+  location?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  @ApiPropertyOptional({ example: '50-100' })
+  budget?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  @ApiPropertyOptional({ example: 'wedding' })
+  occasion?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  @ApiPropertyOptional({ example: 'minimal' })
+  style?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  @ApiPropertyOptional({ example: 'gloss' })
+  finish?: string;
 }
 
 export class UpdateClientProfileDto {

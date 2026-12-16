@@ -10,6 +10,7 @@ import { CreateServiceDto } from './dto/create-service.dto';
 import { CreateTechnicianServiceDto } from './dto/create-technician-service.dto';
 import { Service } from '../types/prisma';
 import { UpdateServiceDto } from './dto/update-service.dto';
+import { UpdateTechnicianServiceDto } from './dto/update-technician-service.dto';
 import { Prisma } from 'generated/prisma';
 import { resolveTechnicianUserId } from 'src/scheduling/technician-id';
 
@@ -159,6 +160,51 @@ export class ServicesService {
       orderBy: { createdAt: 'asc' },
     });
     return rows.map((row) => toTechnicianServiceView(row));
+  }
+
+  async updateTechnicianService(
+    actor: Actor,
+    id: string,
+    dto: UpdateTechnicianServiceDto,
+  ): Promise<TechnicianServiceView> {
+    const existing = await this.ownedOffering(actor, id);
+    const updated = await this.prismaService.technicianService.update({
+      where: { id: existing.id },
+      data: {
+        price: dto.price,
+        durationMinutes: dto.durationMinutes,
+        isActive: dto.isActive,
+      },
+      include: { service: true },
+    });
+    return toTechnicianServiceView(updated);
+  }
+
+  async removeTechnicianService(actor: Actor, id: string): Promise<void> {
+    const existing = await this.ownedOffering(actor, id);
+    await this.prismaService.$transaction([
+      this.prismaService.portfolioImage.updateMany({
+        where: { technicianServiceId: existing.id },
+        data: { technicianServiceId: null },
+      }),
+      this.prismaService.technicianService.delete({
+        where: { id: existing.id },
+      }),
+    ]);
+  }
+
+  private async ownedOffering(actor: Actor, id: string) {
+    if (actor.role !== 'NAIL_TECH' && actor.role !== 'ADMIN') {
+      throw new ForbiddenException('Only a nail tech can price a service');
+    }
+    const existing = await this.prismaService.technicianService.findUnique({
+      where: { id },
+    });
+    if (!existing) throw new NotFoundException('Technician service not found');
+    if (actor.role === 'NAIL_TECH' && existing.techId !== actor.id) {
+      throw new ForbiddenException('You can only price your own services');
+    }
+    return existing;
   }
 
   private async audit(

@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ForbiddenException,
   Injectable,
   InternalServerErrorException,
@@ -167,6 +168,140 @@ export class ImageService {
       portfolioImageId: null,
       appointmentId: null,
     });
+    return this.view(image);
+  }
+
+  async listInspiration(
+    userId: string,
+    page?: number,
+    limit?: number,
+  ): Promise<ImagePage<StoredImageView>> {
+    const user = await this.requireUser(userId);
+    if (user.role !== 'CLIENT') {
+      throw new ForbiddenException('Only a client can view inspiration images');
+    }
+    return this.pageOwned(userId, 'INSPIRATION', page, limit);
+  }
+
+  async listSharedInspiration(
+    userId: string,
+    page?: number,
+    limit?: number,
+  ): Promise<ImagePage<StoredImageView>> {
+    const account = await this.store.findAccount(userId);
+    if (!account || account.role !== 'NAIL_TECH') {
+      throw new ForbiddenException(
+        'Only a technician can view shared inspiration',
+      );
+    }
+    const window = pageWindow(page, limit);
+    const result = await this.store.pageSharedInspiration(
+      userId,
+      window.skip,
+      window.limit,
+    );
+    return toPage(
+      result.rows.map((row) => this.view(row)),
+      result.total,
+      window,
+    );
+  }
+
+  async shareInspiration(
+    userId: string,
+    imageId: string,
+    technicianId: string,
+  ): Promise<{
+    id: string;
+    imageId: string;
+    technicianId: string;
+    createdAt: string;
+  }> {
+    const image = await this.requireOwned(userId, imageId);
+    if (image.purpose !== 'INSPIRATION' || image.visibility !== 'PRIVATE') {
+      throw new BadRequestException(
+        'Only a private inspiration image can be shared',
+      );
+    }
+    const technician = await this.store.findAccount(technicianId);
+    if (
+      !technician ||
+      technician.role !== 'NAIL_TECH' ||
+      technician.accountStatus !== 'ACTIVE' ||
+      technician.technicianStatus !== 'APPROVED'
+    ) {
+      throw new BadRequestException('Choose an approved technician');
+    }
+    const share = await this.store.saveInspirationShare({
+      imageId,
+      ownerId: userId,
+      technicianId,
+    });
+    return {
+      id: share.id,
+      imageId,
+      technicianId,
+      createdAt: share.createdAt.toISOString(),
+    };
+  }
+
+  async revokeInspirationShare(
+    userId: string,
+    imageId: string,
+    technicianId: string,
+  ): Promise<void> {
+    const image = await this.requireOwned(userId, imageId);
+    if (image.purpose !== 'INSPIRATION') {
+      throw new BadRequestException(
+        'Only a private inspiration image can be shared',
+      );
+    }
+    await this.store.revokeInspirationShare(imageId, userId, technicianId);
+  }
+
+  async reorderDesignPhotos(
+    userId: string,
+    designId: string,
+    photoIds: string[],
+    coverPhotoId?: string,
+  ): Promise<void> {
+    await this.requireTech(userId);
+    const design = await this.store.findDesign(designId);
+    if (!design) throw new NotFoundException('Portfolio design not found');
+    if (design.techId !== userId) {
+      throw new ForbiddenException('You can only update your own portfolio');
+    }
+    const photos = await this.store.listForDesign(designId);
+    const known = new Set(photos.map((photo) => photo.id));
+    if (
+      photoIds.length !== photos.length ||
+      new Set(photoIds).size !== photoIds.length ||
+      photoIds.some((id) => !known.has(id))
+    ) {
+      throw new BadRequestException(
+        'photoIds must list every photo on this design once',
+      );
+    }
+    await this.store.setPhotoOrder(photoIds);
+    const coverId =
+      coverPhotoId ??
+      photos.find((photo) => photo.objectKey === design.key)?.id ??
+      photoIds[0];
+    if (!known.has(coverId)) {
+      throw new BadRequestException('Cover photo is not on this design');
+    }
+    const cover = photos.find((photo) => photo.id === coverId);
+    if (!cover) {
+      throw new BadRequestException('Cover photo is not on this design');
+    }
+    await this.store.updateDesign(
+      designId,
+      cover.objectKey,
+      this.publicUrl(cover.objectKey),
+    );
+  }
+
+  presentStored(image: StoredRow): StoredImageView {
     return this.view(image);
   }
 
@@ -505,7 +640,28 @@ export class ImageService {
         return;
       }
     }
+    if (await this.store.hasInspirationShare(image.id, userId)) return;
     throw new ForbiddenException('You cannot view this image');
+  }
+
+  private async pageOwned(
+    userId: string,
+    purpose: ImagePurpose,
+    page: number | undefined,
+    limit: number | undefined,
+  ): Promise<ImagePage<StoredImageView>> {
+    const window = pageWindow(page, limit);
+    const result = await this.store.pageForOwnerPurpose(
+      userId,
+      purpose,
+      window.skip,
+      window.limit,
+    );
+    return toPage(
+      result.rows.map((row) => this.view(row)),
+      result.total,
+      window,
+    );
   }
 
   private async requireOwned(
@@ -587,4 +743,42 @@ export class ImageService {
 
 function isManagedKey(key: string): boolean {
   return MANAGED_PREFIXES.some((prefix) => key.startsWith(prefix));
+}
+
+export interface ImagePage<T> {
+  data: T[];
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+}
+
+function pageWindow(
+  page: number | undefined,
+  limit: number | undefined,
+): { page: number; limit: number; skip: number } {
+  const safePage = page && page > 0 ? Math.floor(page) : 1;
+  const safeLimit = Math.min(
+    50,
+    Math.max(1, limit && limit > 0 ? Math.floor(limit) : 12),
+  );
+  return {
+    page: safePage,
+    limit: safeLimit,
+    skip: (safePage - 1) * safeLimit,
+  };
+}
+
+function toPage<T>(
+  data: T[],
+  total: number,
+  window: { page: number; limit: number },
+): ImagePage<T> {
+  return {
+    data,
+    total,
+    page: window.page,
+    limit: window.limit,
+    totalPages: Math.ceil(total / window.limit),
+  };
 }

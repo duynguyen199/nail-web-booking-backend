@@ -271,6 +271,43 @@ describe('AuthService', () => {
         totpCode(enrollment.secret),
       );
       expect(enrolled.user.mfaEnabled).toBe(true);
+      expect(enrolled.recoveryCodes).toHaveLength(8);
+      const recoveryCode = enrolled.recoveryCodes[0];
+      await mfa.logoutAll(enrolled.user.id);
+      const clientChallenge = await mfa.signin('mfa_client', 'StrongP@ssw0rd');
+      if (
+        !('mfaToken' in clientChallenge) ||
+        !('mfaRequired' in clientChallenge)
+      ) {
+        throw new Error('expected a client MFA challenge');
+      }
+      const recovered = await mfa.verifyMfa(
+        clientChallenge.mfaToken,
+        recoveryCode,
+      );
+      expect(recovered.user.mfaEnabled).toBe(true);
+      const reuse = await mfa.signin('mfa_client', 'StrongP@ssw0rd');
+      if (!('mfaToken' in reuse))
+        throw new Error('expected a second challenge');
+      await expect(
+        mfa.verifyMfa(reuse.mfaToken, recoveryCode),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+
+      const rotated = await mfa.regenerateRecoveryCodes(
+        enrolled.user.id,
+        'StrongP@ssw0rd',
+        totpCode(enrollment.secret),
+      );
+      expect(rotated.recoveryCodes).toHaveLength(8);
+      expect(rotated.recoveryCodes).not.toContain(recoveryCode);
+
+      await mfa.forgotPassword('mfa.client@example.com');
+      await mfa.resetPassword(
+        tokenFrom(localMail[localMail.length - 1].text),
+        'NewStrongP@ssw0rd',
+      );
+      const afterReset = await mfa.signin('mfa_client', 'NewStrongP@ssw0rd');
+      expect('mfaRequired' in afterReset && afterReset.mfaRequired).toBe(true);
     } finally {
       delete process.env.ADMIN_MFA_REQUIRED;
     }
@@ -306,6 +343,11 @@ function createMemoryAuthDatabase(): AuthDatabase & { audits: AuditCreate[] } {
   const sessions: RefreshRow[] = [];
   const tokens: OneTimeRow[] = [];
   const audits: AuditCreate[] = [];
+  const recoveryCodes: Array<{
+    userId: string;
+    codeHash: string;
+    usedAt: Date | null;
+  }> = [];
   let sequence = 0;
   const nextId = () =>
     `00000000-0000-4000-8000-${String(++sequence).padStart(12, '0')}`;
@@ -465,6 +507,34 @@ function createMemoryAuthDatabase(): AuthDatabase & { audits: AuditCreate[] } {
       create({ data }) {
         audits.push(data);
         return settled(data);
+      },
+    },
+    mfaRecoveryCode: {
+      deleteMany({ where }) {
+        const before = recoveryCodes.length;
+        for (let index = recoveryCodes.length - 1; index >= 0; index -= 1) {
+          if (recoveryCodes[index].userId === where.userId) {
+            recoveryCodes.splice(index, 1);
+          }
+        }
+        return settled({ count: before - recoveryCodes.length });
+      },
+      createMany({ data }) {
+        for (const row of data) {
+          recoveryCodes.push({ ...row, usedAt: null });
+        }
+        return settled({ count: data.length });
+      },
+      updateMany({ where, data }) {
+        const row = recoveryCodes.find(
+          (item) =>
+            item.userId === where.userId &&
+            item.codeHash === where.codeHash &&
+            item.usedAt === null,
+        );
+        if (!row) return settled({ count: 0 });
+        row.usedAt = data.usedAt;
+        return settled({ count: 1 });
       },
     },
     audits,
