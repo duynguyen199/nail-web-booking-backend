@@ -14,9 +14,7 @@ export class MailService {
   async send(message: OutboundMail): Promise<void> {
     const host = process.env.SMTP_HOST;
     if (!host) {
-      this.logger.warn(
-        `Email to ${message.to} was not delivered because SMTP_HOST is unset`,
-      );
+      this.logger.warn('Email was not delivered because SMTP_HOST is unset');
       return;
     }
 

@@ -379,6 +379,7 @@ function toPublic(user: AdminUser): PublicUser {
     accountStatus: user.accountStatus,
     technicianStatus: user.technicianStatus,
     emailVerified: user.emailVerifiedAt !== null,
+    mfaEnabled: user.mfaEnabled,
     createdAt: user.createdAt.toISOString(),
   };
 }

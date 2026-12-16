@@ -57,7 +57,6 @@ export class AvailabilityService {
     });
   }
   async findAllStatus() {
-    console.log('Querying availabilities with tech include');
     return this.prismaService.availability.findMany({
       include: {
         tech: {

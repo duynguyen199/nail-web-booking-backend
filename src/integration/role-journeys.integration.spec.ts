@@ -275,6 +275,20 @@ describe('client, technician, and administrator journeys', () => {
       .get(`/images/${inspirationId}`)
       .set('Authorization', `Bearer ${techAccess}`)
       .expect(403);
+    await request(server).get(`/images/${inspirationId}`).expect(401);
+    await request(server)
+      .get('/admin/users')
+      .set('Authorization', `Bearer ${clientAccess}`)
+      .expect(403);
+    await request(server)
+      .get('/admin/users')
+      .set('Authorization', `Bearer ${techAccess}`)
+      .expect(403);
+    await request(server)
+      .patch('/profiles/me/client')
+      .set('Authorization', `Bearer ${techAccess}`)
+      .send({ fullName: 'Not a client' })
+      .expect(403);
 
     await request(server)
       .post('/design-reports')

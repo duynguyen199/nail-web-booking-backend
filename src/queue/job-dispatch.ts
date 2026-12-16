@@ -4,6 +4,7 @@ import { JobsOptions, Queue } from 'bullmq';
 import { NotificationType, Prisma } from 'generated/prisma';
 import { NotificationService } from 'src/notification/notification.service';
 import { PrismaService } from 'src/prisma/prisma.service';
+import { redactMessage } from 'src/config/redact';
 import { readSchedulingPolicy } from 'src/scheduling/policy';
 
 const ATTEMPTS = 5;
@@ -258,6 +259,8 @@ function alreadyQueued(error: unknown): boolean {
 }
 
 function messageOf(error: unknown): string {
-  if (error instanceof Error) return error.message;
+  if (error instanceof Error) {
+    return redactMessage(error.message, 'Queue operation failed');
+  }
   return 'Unknown queue error';
 }

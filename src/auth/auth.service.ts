@@ -32,6 +32,9 @@ import {
   secretsMatch,
 } from './token.util';
 import type { JwtPayload } from './jwt.payload.interface';
+import { decryptSecret, encryptSecret, mfaKeyMaterial } from './mfa-crypto';
+import { adminMfaRequired } from './mfa-policy';
+import { generateTotpSecret, otpauthUrl, verifyTotp } from './totp';
 
 const PASSWORD_ROUNDS = 12;
 
@@ -124,12 +127,24 @@ export class AuthService {
   async signin(
     login: string,
     password: string,
-  ): Promise<{
-    accessToken: string;
-    refreshToken: string;
-    expiresIn: number;
-    user: PublicUser;
-  }> {
+  ): Promise<
+    | {
+        accessToken: string;
+        refreshToken: string;
+        expiresIn: number;
+        user: PublicUser;
+      }
+    | {
+        mfaRequired: true;
+        mfaToken: string;
+      }
+    | {
+        mfaSetupRequired: true;
+        mfaToken: string;
+        secret: string;
+        otpauthUrl: string;
+      }
+  > {
     const identifier = login.trim();
     const user = await this.db.user.findFirst({
       where: {
@@ -143,7 +158,110 @@ export class AuthService {
       throw new UnauthorizedException('Check username or password');
     }
     this.assertCanAuthenticate(user);
+    if (user.mfaEnabled && user.mfaSecret) {
+      return {
+        mfaRequired: true,
+        mfaToken: this.signMfaToken(user, 'mfa'),
+      };
+    }
+    if (user.role === 'ADMIN' && adminMfaRequired()) {
+      const secret = generateTotpSecret();
+      return {
+        mfaSetupRequired: true,
+        mfaToken: this.signMfaToken(user, 'mfa-setup', secret),
+        secret,
+        otpauthUrl: otpauthUrl(user.username, secret),
+      };
+    }
     return this.issueSession(user);
+  }
+
+  async beginMfaSetup(userId: string): Promise<{
+    mfaToken: string;
+    secret: string;
+    otpauthUrl: string;
+  }> {
+    const user = await this.requireUser(userId);
+    if (user.mfaEnabled) {
+      throw new BadRequestException('Authenticator is already enabled');
+    }
+    const secret = generateTotpSecret();
+    return {
+      mfaToken: this.signMfaToken(user, 'mfa-setup', secret),
+      secret,
+      otpauthUrl: otpauthUrl(user.username, secret),
+    };
+  }
+
+  async enableMfa(
+    mfaToken: string,
+    code: string,
+  ): Promise<{
+    accessToken: string;
+    refreshToken: string;
+    expiresIn: number;
+    user: PublicUser;
+  }> {
+    const payload = this.readMfaToken(mfaToken, 'mfa-setup');
+    if (!payload.secret) {
+      throw new UnauthorizedException('Invalid authenticator setup');
+    }
+    const secret = decryptSecret(payload.secret, mfaKeyMaterial());
+    if (!verifyTotp(secret, code)) {
+      throw new UnauthorizedException('Invalid authenticator code');
+    }
+    const user = await this.db.user.update({
+      where: { id: payload.sub },
+      data: { mfaEnabled: true, mfaSecret: payload.secret },
+    });
+    return this.issueSession(user);
+  }
+
+  async verifyMfa(
+    mfaToken: string,
+    code: string,
+  ): Promise<{
+    accessToken: string;
+    refreshToken: string;
+    expiresIn: number;
+    user: PublicUser;
+  }> {
+    const payload = this.readMfaToken(mfaToken, 'mfa');
+    const user = await this.requireUser(payload.sub);
+    this.assertCanAuthenticate(user);
+    if (!user.mfaEnabled || !user.mfaSecret) {
+      throw new UnauthorizedException('Authenticator is not enabled');
+    }
+    const secret = decryptSecret(user.mfaSecret, mfaKeyMaterial());
+    if (!verifyTotp(secret, code)) {
+      throw new UnauthorizedException('Invalid authenticator code');
+    }
+    return this.issueSession(user);
+  }
+
+  async disableMfa(
+    userId: string,
+    password: string,
+    code: string,
+  ): Promise<PublicUser> {
+    const user = await this.requireUser(userId);
+    if (user.role === 'ADMIN' && adminMfaRequired()) {
+      throw new ForbiddenException('Administrators must keep MFA enabled');
+    }
+    if (!user.mfaEnabled || !user.mfaSecret) {
+      throw new BadRequestException('Authenticator is not enabled');
+    }
+    const passwordMatches = await compare(password, user.password);
+    const secret = decryptSecret(user.mfaSecret, mfaKeyMaterial());
+    if (!passwordMatches || !verifyTotp(secret, code)) {
+      throw new UnauthorizedException('Invalid password or authenticator code');
+    }
+    const updated = await this.db.user.update({
+      where: { id: user.id },
+      data: { mfaEnabled: false, mfaSecret: null },
+    });
+    await this.logoutAll(user.id);
+    return toPublicUser(updated);
   }
 
   async forgotPassword(email: string): Promise<void> {
@@ -432,8 +550,40 @@ export class AuthService {
       username: user.username,
       sub: user.id,
       role: user.role,
+      purpose: 'access',
     };
     return this.jwtService.sign(payload);
+  }
+
+  private signMfaToken(
+    user: AuthUser,
+    purpose: 'mfa' | 'mfa-setup',
+    secret?: string,
+  ): string {
+    const payload: JwtPayload = {
+      username: user.username,
+      sub: user.id,
+      role: user.role,
+      purpose,
+      secret: secret ? encryptSecret(secret, mfaKeyMaterial()) : undefined,
+    };
+    return this.jwtService.sign(payload, { expiresIn: 300 });
+  }
+
+  private readMfaToken(
+    token: string,
+    purpose: 'mfa' | 'mfa-setup',
+  ): JwtPayload {
+    try {
+      const payload = this.jwtService.verify<JwtPayload>(token);
+      if (payload.purpose !== purpose || !payload.sub) {
+        throw new UnauthorizedException('Invalid authenticator token');
+      }
+      return payload;
+    } catch (error: unknown) {
+      if (error instanceof UnauthorizedException) throw error;
+      throw new UnauthorizedException('Invalid authenticator token');
+    }
   }
 
   private refreshExpiry(): Date {

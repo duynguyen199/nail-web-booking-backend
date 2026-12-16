@@ -5,6 +5,7 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
+import { totpCode } from './totp';
 import { compare } from 'bcrypt';
 import { PrismaService } from 'src/prisma/prisma.service';
 import { AuthService } from './auth.service';
@@ -13,6 +14,7 @@ import type {
   AuthDatabase,
   AuthUser,
   OneTimeRow,
+  PublicUser,
   RefreshRow,
 } from './auth.types';
 import type { RegisterDto } from './dto/register.dto';
@@ -91,10 +93,11 @@ describe('AuthService', () => {
     ).rejects.toBeInstanceOf(ForbiddenException);
 
     await service.verifyEmail(tokenFrom(sent[0].text));
-    const byUsername = await service.signin('client_one', 'StrongP@ssw0rd');
-    const byEmail = await service.signin(
-      'client@example.com',
-      'StrongP@ssw0rd',
+    const byUsername = sessionOf(
+      await service.signin('client_one', 'StrongP@ssw0rd'),
+    );
+    const byEmail = sessionOf(
+      await service.signin('client@example.com', 'StrongP@ssw0rd'),
     );
     expect(byUsername.accessToken).toContain('access.');
     expect(byUsername.refreshToken).not.toBe(byEmail.refreshToken);
@@ -107,7 +110,9 @@ describe('AuthService', () => {
   it('rotates refresh tokens and revokes the family when an old token is reused', async () => {
     await service.register(registration());
     await service.verifyEmail(tokenFrom(sent[0].text));
-    const first = await service.signin('client_one', 'StrongP@ssw0rd');
+    const first = sessionOf(
+      await service.signin('client_one', 'StrongP@ssw0rd'),
+    );
     const second = await service.refresh(first.refreshToken);
     expect(second.refreshToken).not.toBe(first.refreshToken);
     await expect(service.refresh(first.refreshToken)).rejects.toBeInstanceOf(
@@ -121,8 +126,12 @@ describe('AuthService', () => {
   it('logs out one session and logs out every session', async () => {
     await service.register(registration());
     await service.verifyEmail(tokenFrom(sent[0].text));
-    const first = await service.signin('client_one', 'StrongP@ssw0rd');
-    const second = await service.signin('client_one', 'StrongP@ssw0rd');
+    const first = sessionOf(
+      await service.signin('client_one', 'StrongP@ssw0rd'),
+    );
+    const second = sessionOf(
+      await service.signin('client_one', 'StrongP@ssw0rd'),
+    );
     await service.logout(first.refreshToken);
     const stillActive = await service.refresh(second.refreshToken);
     await expect(service.refresh(first.refreshToken)).rejects.toBeInstanceOf(
@@ -138,7 +147,9 @@ describe('AuthService', () => {
   it('resets a password and revokes existing sessions', async () => {
     await service.register(registration());
     await service.verifyEmail(tokenFrom(sent[0].text));
-    const session = await service.signin('client_one', 'StrongP@ssw0rd');
+    const session = sessionOf(
+      await service.signin('client_one', 'StrongP@ssw0rd'),
+    );
     sent.length = 0;
     await service.forgotPassword('missing@example.com');
     expect(sent).toHaveLength(0);
@@ -150,7 +161,9 @@ describe('AuthService', () => {
     await expect(service.refresh(session.refreshToken)).rejects.toBeInstanceOf(
       UnauthorizedException,
     );
-    const signedIn = await service.signin('client_one', 'NewP@ssw0rd1');
+    const signedIn = sessionOf(
+      await service.signin('client_one', 'NewP@ssw0rd1'),
+    );
     expect(signedIn.user.username).toBe('client_one');
     const stored = await db.user.findUnique({
       where: { username: 'client_one' },
@@ -202,7 +215,79 @@ describe('AuthService', () => {
       'TECHNICIAN_APPROVED',
     ]);
   });
+
+  it('requires administrator MFA when configured and leaves client MFA optional', async () => {
+    process.env.ADMIN_MFA_REQUIRED = 'true';
+    try {
+      const jwt = new JwtService({
+        secret: process.env.JWT_SECRET,
+        signOptions: { expiresIn: 900 },
+      });
+      const localMail: OutboundMail[] = [];
+      const mfa = new AuthService(db as unknown as PrismaService, jwt, {
+        send: (message: OutboundMail) => {
+          localMail.push(message);
+          return Promise.resolve();
+        },
+      } as MailService);
+      await mfa.provisionAdmin('unit-test-provision-key', {
+        username: 'mfa_admin',
+        password: 'StrongP@ssw0rd',
+        email: 'mfa.admin@example.com',
+        phoneNumber: '+12025550130',
+      });
+      const setup = await mfa.signin('mfa_admin', 'StrongP@ssw0rd');
+      expect('mfaSetupRequired' in setup && setup.mfaSetupRequired).toBe(true);
+      if (!('secret' in setup)) throw new Error('expected a setup secret');
+      const session = await mfa.enableMfa(
+        setup.mfaToken,
+        totpCode(setup.secret),
+      );
+      expect(session.user.mfaEnabled).toBe(true);
+      const challenge = await mfa.signin('mfa_admin', 'StrongP@ssw0rd');
+      expect('mfaRequired' in challenge && challenge.mfaRequired).toBe(true);
+      if (!('mfaToken' in challenge) || !('mfaRequired' in challenge)) {
+        throw new Error('expected an MFA challenge');
+      }
+      const verified = await mfa.verifyMfa(
+        challenge.mfaToken,
+        totpCode(setup.secret),
+      );
+      expect(verified.accessToken.length).toBeGreaterThan(10);
+
+      await mfa.register(
+        registration({
+          username: 'mfa_client',
+          email: 'mfa.client@example.com',
+        }),
+      );
+      await mfa.verifyEmail(tokenFrom(localMail[0].text));
+      const clientSession = await mfa.signin('mfa_client', 'StrongP@ssw0rd');
+      expect('accessToken' in clientSession).toBe(true);
+      if (!('user' in clientSession)) throw new Error('expected a session');
+      const enrollment = await mfa.beginMfaSetup(clientSession.user.id);
+      const enrolled = await mfa.enableMfa(
+        enrollment.mfaToken,
+        totpCode(enrollment.secret),
+      );
+      expect(enrolled.user.mfaEnabled).toBe(true);
+    } finally {
+      delete process.env.ADMIN_MFA_REQUIRED;
+    }
+  });
 });
+
+function sessionOf(result: Awaited<ReturnType<AuthService['signin']>>): {
+  accessToken: string;
+  refreshToken: string;
+  expiresIn: number;
+  user: PublicUser;
+} {
+  if (!('accessToken' in result)) {
+    throw new Error('expected a signed-in session');
+  }
+  return result;
+}
 
 function tokenFrom(text: string): string {
   const match = text.match(/token=([A-Za-z0-9_-]+)/);

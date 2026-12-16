@@ -18,6 +18,8 @@ export interface AuthUser {
   emailVerifiedAt: Date | null;
   accountStatus: AccountStatusName;
   technicianStatus: TechnicianStatusName | null;
+  mfaEnabled?: boolean;
+  mfaSecret?: string | null;
   createdAt: Date;
 }
 
@@ -31,6 +33,7 @@ export interface PublicUser {
   accountStatus: AccountStatusName;
   technicianStatus: TechnicianStatusName | null;
   emailVerified: boolean;
+  mfaEnabled: boolean;
   createdAt: string;
 }
 
@@ -137,6 +140,8 @@ export type UserPatch = Partial<
     | 'accountStatus'
     | 'technicianStatus'
     | 'role'
+    | 'mfaEnabled'
+    | 'mfaSecret'
   >
 >;
 
@@ -165,6 +170,7 @@ export function toPublicUser(user: AuthUser): PublicUser {
     accountStatus: user.accountStatus,
     technicianStatus: user.technicianStatus,
     emailVerified: user.emailVerifiedAt !== null,
+    mfaEnabled: user.mfaEnabled === true,
     createdAt: user.createdAt.toISOString(),
   };
 }

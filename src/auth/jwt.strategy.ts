@@ -24,7 +24,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
   }
 
   async validate(payload: JwtPayload): Promise<PublicUser> {
-    if (!payload?.sub) {
+    if (!payload?.sub || (payload.purpose && payload.purpose !== 'access')) {
       throw new UnauthorizedException('Invalid token');
     }
     const user = await this.db.user.findUnique({ where: { id: payload.sub } });
