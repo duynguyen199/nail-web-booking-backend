@@ -2,6 +2,7 @@ export type SchedulingPolicy = {
   cancellationNoticeHours: number;
   rescheduleNoticeHours: number;
   rescheduleLimit: number;
+  rescheduleRequestHours: number;
   checkInEarlyMinutes: number;
   noShowAfterMinutes: number;
   bookingIncrementMinutes: number;
@@ -48,6 +49,13 @@ export function readSchedulingPolicy(
       0,
       20,
       'RESCHEDULE_LIMIT',
+    ),
+    rescheduleRequestHours: readInteger(
+      env.RESCHEDULE_REQUEST_HOURS,
+      24,
+      1,
+      24 * 30,
+      'RESCHEDULE_REQUEST_HOURS',
     ),
     checkInEarlyMinutes: readInteger(
       env.CHECKIN_EARLY_MINUTES,

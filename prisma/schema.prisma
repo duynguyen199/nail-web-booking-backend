@@ -40,6 +40,8 @@ model User {
   inspirationSharesOwned    InspirationShare[] @relation("InspirationOwner")
   inspirationSharesReceived InspirationShare[] @relation("InspirationTechnician")
   mfaRecoveryCodes          MfaRecoveryCode[]
+  rescheduleRequestsAsTech   AppointmentRescheduleRequest[] @relation("TechRescheduleRequests")
+  rescheduleRequestsAsClient AppointmentRescheduleRequest[] @relation("ClientRescheduleRequests")
 }
 
 model Service {
@@ -158,6 +160,7 @@ model Appointment {
   rescheduledTo     Appointment?       @relation("AppointmentReschedule")
   checkins          Checkin[]
   referenceImages   StoredImage[]
+  rescheduleRequests AppointmentRescheduleRequest[]
 
   @@index([clientId])
   @@index([techId])
@@ -268,6 +271,48 @@ enum NotificationType {
   APPOINTMENT_CANCELLED // ✅ NEW
   APPOINTMENT_NO_SHOW
   APPOINTMENT_RESCHEDULED
+  APPOINTMENT_RESCHEDULE_REQUESTED
+  APPOINTMENT_RESCHEDULE_ACCEPTED
+  APPOINTMENT_RESCHEDULE_DECLINED
+  APPOINTMENT_RESCHEDULE_WITHDRAWN
+  APPOINTMENT_RESCHEDULE_EXPIRED
+  APPOINTMENT_RESCHEDULE_UNAVAILABLE
+}
+
+enum RescheduleRequestStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+  EXPIRED
+  WITHDRAWN
+  SUPERSEDED
+}
+
+model AppointmentRescheduleRequest {
+  id                  String                  @id @default(uuid())
+  appointmentId       String
+  technicianId        String
+  clientId            String
+  originalStartAt     DateTime
+  originalEndAt       DateTime
+  proposedStartAt     DateTime
+  proposedEndAt       DateTime
+  delayMinutes        Int
+  reason              String
+  personalizedMessage String?
+  status              RescheduleRequestStatus @default(PENDING)
+  createdAt           DateTime                @default(now())
+  respondedAt         DateTime?
+  expiresAt           DateTime
+
+  appointment Appointment @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
+  technician  User        @relation("TechRescheduleRequests", fields: [technicianId], references: [id], onDelete: Cascade)
+  client      User        @relation("ClientRescheduleRequests", fields: [clientId], references: [id], onDelete: Cascade)
+
+  @@index([appointmentId, status])
+  @@index([technicianId, status])
+  @@index([clientId, status])
+  @@index([expiresAt, status])
 }
 
 enum AppointmentStatus {

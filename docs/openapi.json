@@ -1568,10 +1568,97 @@
             "access-token": []
           }
         ],
-        "summary": "Move an appointment. The previous row becomes RESCHEDULED and a new pending appointment keeps the original price and duration.",
+        "summary": "Move an appointment when the client chooses a new time. A technician cannot move a confirmed appointment here; the client must accept a reschedule request. The previous row becomes RESCHEDULED and a new pending appointment keeps the original price and duration.",
         "tags": [
           "Appointment"
         ]
+      }
+    },
+    "/appointment/reschedule-requests/preview": {
+      "get": {
+        "operationId": "RescheduleRequestController_preview",
+        "parameters": [
+          {
+            "name": "delayMinutes",
+            "required": true,
+            "in": "query",
+            "schema": { "type": "integer", "example": 30 }
+          }
+        ],
+        "responses": { "200": { "description": "Affected visits and whether each new time is open" } },
+        "security": [{ "access-token": [] }],
+        "summary": "Preview which confirmed visits would move by a delay, without changing them.",
+        "tags": ["Appointment"]
+      }
+    },
+    "/appointment/reschedule-requests": {
+      "get": {
+        "operationId": "RescheduleRequestController_list",
+        "parameters": [
+          { "name": "status", "required": false, "in": "query", "schema": { "type": "string" } }
+        ],
+        "responses": { "200": { "description": "Reschedule requests for the signed-in person" } },
+        "security": [{ "access-token": [] }],
+        "summary": "List reschedule requests for the signed-in person",
+        "tags": ["Appointment"]
+      },
+      "post": {
+        "operationId": "RescheduleRequestController_create",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/CreateRescheduleRequestDto" }
+            }
+          }
+        },
+        "responses": {
+          "201": { "description": "A separate pending request for each selected visit" },
+          "409": { "description": "A request is already pending or the proposed times overlap" }
+        },
+        "security": [{ "access-token": [] }],
+        "summary": "Ask one or more clients to approve a later time. The confirmed appointment stays reserved.",
+        "tags": ["Appointment"]
+      }
+    },
+    "/appointment/reschedule-requests/{id}/accept": {
+      "post": {
+        "operationId": "RescheduleRequestController_accept",
+        "parameters": [
+          { "name": "id", "required": true, "in": "path", "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "201": { "description": "The appointment moved to the proposed time" },
+          "409": { "description": "The request was already answered or the time is no longer open" }
+        },
+        "security": [{ "access-token": [] }],
+        "summary": "Accept the proposed time. The same appointment moves and keeps its price, duration, and reference photos.",
+        "tags": ["Appointment"]
+      }
+    },
+    "/appointment/reschedule-requests/{id}/decline": {
+      "post": {
+        "operationId": "RescheduleRequestController_decline",
+        "parameters": [
+          { "name": "id", "required": true, "in": "path", "schema": { "type": "string" } }
+        ],
+        "responses": { "201": { "description": "The original appointment stays in place" } },
+        "security": [{ "access-token": [] }],
+        "summary": "Decline the proposed time and keep the original appointment",
+        "tags": ["Appointment"]
+      }
+    },
+    "/appointment/reschedule-requests/{id}/withdraw": {
+      "post": {
+        "operationId": "RescheduleRequestController_withdraw",
+        "parameters": [
+          { "name": "id", "required": true, "in": "path", "schema": { "type": "string" } }
+        ],
+        "responses": { "201": { "description": "The pending request was withdrawn" } },
+        "security": [{ "access-token": [] }],
+        "summary": "Withdraw a pending request. The original appointment stays in place.",
+        "tags": ["Appointment"]
       }
     },
     "/appointment/{id}/complete": {
@@ -3998,6 +4085,18 @@
           "startAt"
         ]
       },
+      "CreateRescheduleRequestDto": {
+        "type": "object",
+        "properties": {
+          "appointmentId": { "type": "string" },
+          "appointmentIds": { "type": "array", "items": { "type": "string" } },
+          "delayMinutes": { "type": "integer", "example": 30 },
+          "proposedStartAt": { "type": "string", "example": "2026-12-22T15:00:00.000Z" },
+          "reason": { "type": "string", "example": "The previous appointment is running long." },
+          "personalizedMessage": { "type": "string" }
+        },
+        "required": ["reason"]
+      },
       "CreateNotificationDto": {
         "type": "object",
         "properties": {
@@ -4017,7 +4116,13 @@
               "APPOINTMENT_CHECKED_IN",
               "APPOINTMENT_CANCELLED",
               "APPOINTMENT_NO_SHOW",
-              "APPOINTMENT_RESCHEDULED"
+              "APPOINTMENT_RESCHEDULED",
+              "APPOINTMENT_RESCHEDULE_REQUESTED",
+              "APPOINTMENT_RESCHEDULE_ACCEPTED",
+              "APPOINTMENT_RESCHEDULE_DECLINED",
+              "APPOINTMENT_RESCHEDULE_WITHDRAWN",
+              "APPOINTMENT_RESCHEDULE_EXPIRED",
+              "APPOINTMENT_RESCHEDULE_UNAVAILABLE"
             ],
             "description": "Type of the notification"
           },
