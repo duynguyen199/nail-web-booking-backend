@@ -40,6 +40,8 @@ model User {
   inspirationSharesOwned    InspirationShare[] @relation("InspirationOwner")
   inspirationSharesReceived InspirationShare[] @relation("InspirationTechnician")
   mfaRecoveryCodes          MfaRecoveryCode[]
+  rescheduleRequestsAsTechnician AppointmentRescheduleRequest[] @relation("TechRescheduleRequests")
+  rescheduleRequestsAsClient     AppointmentRescheduleRequest[] @relation("ClientRescheduleRequests")
 }
 
 model Service {
@@ -154,10 +156,11 @@ model Appointment {
   service           Service            @relation(fields: [serviceId], references: [id])
   technicianService TechnicianService? @relation(fields: [technicianServiceId], references: [id], onDelete: SetNull)
   portfolioImage    PortfolioImage?    @relation(fields: [portfolioImageId], references: [id], onDelete: SetNull)
-  rescheduledFrom   Appointment?       @relation("AppointmentReschedule", fields: [rescheduledFromId], references: [id], onDelete: SetNull)
-  rescheduledTo     Appointment?       @relation("AppointmentReschedule")
-  checkins          Checkin[]
-  referenceImages   StoredImage[]
+  rescheduledFrom    Appointment?                   @relation("AppointmentReschedule", fields: [rescheduledFromId], references: [id], onDelete: SetNull)
+  rescheduledTo      Appointment?                   @relation("AppointmentReschedule")
+  checkins           Checkin[]
+  referenceImages    StoredImage[]
+  rescheduleRequests AppointmentRescheduleRequest[]
 
   @@index([clientId])
   @@index([techId])
@@ -268,6 +271,50 @@ enum NotificationType {
   APPOINTMENT_CANCELLED // ✅ NEW
   APPOINTMENT_NO_SHOW
   APPOINTMENT_RESCHEDULED
+  APPOINTMENT_RESCHEDULE_REQUESTED
+  APPOINTMENT_RESCHEDULE_ACCEPTED
+  APPOINTMENT_RESCHEDULE_DECLINED
+  APPOINTMENT_RESCHEDULE_WITHDRAWN
+  APPOINTMENT_RESCHEDULE_EXPIRED
+  APPOINTMENT_RESCHEDULE_UNAVAILABLE
+}
+
+enum RescheduleRequestStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+  EXPIRED
+  WITHDRAWN
+  SUPERSEDED
+}
+
+/// A technician proposal to move one confirmed appointment. The appointment
+/// stays where it is until the client accepts.
+model AppointmentRescheduleRequest {
+  id                  String                  @id @default(uuid())
+  appointmentId       String
+  technicianId        String
+  clientId            String
+  originalStartAt     DateTime
+  originalEndAt       DateTime
+  proposedStartAt     DateTime
+  proposedEndAt       DateTime
+  delayMinutes        Int
+  reason              String                  @default("")
+  personalizedMessage String                  @default("")
+  status              RescheduleRequestStatus @default(PENDING)
+  createdAt           DateTime                @default(now())
+  respondedAt         DateTime?
+  expiresAt           DateTime
+
+  appointment Appointment @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
+  technician  User        @relation("TechRescheduleRequests", fields: [technicianId], references: [id], onDelete: Cascade)
+  client      User        @relation("ClientRescheduleRequests", fields: [clientId], references: [id], onDelete: Cascade)
+
+  @@index([appointmentId, status])
+  @@index([technicianId, status])
+  @@index([clientId, status])
+  @@index([expiresAt, status])
 }
 
 enum AppointmentStatus {

@@ -11,10 +11,12 @@ import {
   AppointmentStatus,
   NotificationType,
   Prisma,
+  RescheduleRequestStatus,
 } from 'generated/prisma';
 import { NotificationService } from 'src/notification/notification.service';
 import { PrismaService } from 'src/prisma/prisma.service';
 import { JobDispatch } from 'src/queue/job-dispatch';
+import { qualifiesForPenaltyWaiver } from 'src/reschedule/request-rules';
 import { readSchedulingPolicy } from 'src/scheduling/policy';
 import { parseInstant } from 'src/scheduling/time-zone';
 import { ScheduleService } from 'src/scheduling/schedule.service';
@@ -204,18 +206,28 @@ export class AppointmentService {
     const existing = await this.requireAppointment(id);
     this.assertOwner(actor, existing);
     this.assertTransition(existing.status, AppointmentStatus.CANCELLED);
-    this.assertNotice(
-      actor,
-      existing,
-      readSchedulingPolicy().cancellationNoticeHours,
-      'cancelled',
-    );
-    const appointment = await this.prismaService.appointment.update({
-      where: { id },
-      data: {
-        status: AppointmentStatus.CANCELLED,
-        ...(reason === undefined ? {} : { reason }),
-      },
+    const waived = await this.delayWaivesPenalty(existing.id);
+    if (!waived) {
+      this.assertNotice(
+        actor,
+        existing,
+        readSchedulingPolicy().cancellationNoticeHours,
+        'cancelled',
+      );
+    }
+    const appointment = await this.prismaService.$transaction(async (tx) => {
+      const updated = await tx.appointment.updateMany({
+        where: { id, status: existing.status },
+        data: {
+          status: AppointmentStatus.CANCELLED,
+          ...(reason === undefined ? {} : { reason }),
+        },
+      });
+      if (updated.count !== 1) {
+        throw new ConflictException('This appointment was already updated');
+      }
+      await this.supersedePending(tx, id);
+      return tx.appointment.findUniqueOrThrow({ where: { id } });
     });
     await this.jobs.cancelAppointmentJobs(existing.id, existing.startAt);
     await this.notify(
@@ -234,6 +246,14 @@ export class AppointmentService {
   ): Promise<Appointment> {
     const existing = await this.requireAppointment(id);
     this.assertOwner(actor, existing);
+    if (
+      existing.status === AppointmentStatus.CONFIRMED &&
+      actor.role !== 'CLIENT'
+    ) {
+      throw new BadRequestException(
+        'A confirmed appointment stays in place until the client accepts a reschedule request',
+      );
+    }
     this.assertTransition(existing.status, AppointmentStatus.RESCHEDULED);
     this.assertNotice(
       actor,
@@ -265,6 +285,7 @@ export class AppointmentService {
         if (moved.count !== 1) {
           throw new ConflictException('This appointment was already updated');
         }
+        await this.supersedePending(tx, existing.id);
         await this.schedule.assertBookable(tx, {
           techUserId: existing.techId,
           start,
@@ -320,13 +341,16 @@ export class AppointmentService {
       );
     }
     this.assertTransition(existing.status, AppointmentStatus.COMPLETED);
-    const updated = await this.prismaService.appointment.updateMany({
-      where: { id, status: existing.status },
-      data: { status: AppointmentStatus.COMPLETED },
+    await this.prismaService.$transaction(async (tx) => {
+      const updated = await tx.appointment.updateMany({
+        where: { id, status: existing.status },
+        data: { status: AppointmentStatus.COMPLETED },
+      });
+      if (updated.count !== 1) {
+        throw new ConflictException('This appointment was already updated');
+      }
+      await this.supersedePending(tx, id);
     });
-    if (updated.count !== 1) {
-      throw new ConflictException('This appointment was already updated');
-    }
     await this.jobs.cancelAppointmentJobs(existing.id, existing.startAt);
     const appointment = await this.requireAppointment(id);
     return appointment;
@@ -395,6 +419,7 @@ export class AppointmentService {
           throw new ConflictException('This appointment is already checked in');
         }
         await tx.checkin.create({ data: { appointmentId: id } });
+        await this.supersedePending(tx, id);
       });
     } catch (error: unknown) {
       if (isUniqueConflict(error)) {
@@ -413,6 +438,22 @@ export class AppointmentService {
       message: 'Check-in successful!',
       status: AppointmentStatus.CHECKED_IN,
     };
+  }
+
+  private async supersedePending(
+    tx: Prisma.TransactionClient,
+    appointmentId: string,
+  ): Promise<void> {
+    await tx.appointmentRescheduleRequest.updateMany({
+      where: {
+        appointmentId,
+        status: RescheduleRequestStatus.PENDING,
+      },
+      data: {
+        status: RescheduleRequestStatus.SUPERSEDED,
+        respondedAt: new Date(),
+      },
+    });
   }
 
   private async requireAppointment(id: string): Promise<Appointment> {
@@ -461,6 +502,23 @@ export class AppointmentService {
         `Confirmed appointments must be ${verb} at least ${hours} hours before they start`,
       );
     }
+  }
+
+  private async delayWaivesPenalty(appointmentId: string): Promise<boolean> {
+    const pending =
+      await this.prismaService.appointmentRescheduleRequest.findFirst({
+        where: {
+          appointmentId,
+          status: RescheduleRequestStatus.PENDING,
+          expiresAt: { gt: new Date() },
+        },
+        select: { delayMinutes: true },
+      });
+    if (!pending) return false;
+    return qualifiesForPenaltyWaiver(
+      pending.delayMinutes,
+      readSchedulingPolicy().delayWaiverMinutes,
+    );
   }
 
   private async rescheduleCount(appointmentId: string): Promise<number> {

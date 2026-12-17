@@ -1,4 +1,5 @@
 import { AppointmentStatus, Prisma } from 'generated/prisma';
+import { shieldsNoShow } from 'src/reschedule/request-rules';
 import { PrismaService } from 'src/prisma/prisma.service';
 
 const BLOCKING: AppointmentStatus[] = [
@@ -32,6 +33,20 @@ export async function claimNoShow(
     expectedStartAt &&
     appointment.startAt.toISOString() !== expectedStartAt
   ) {
+    return { changed: false, clientId: appointment.clientId };
+  }
+  const requests = await db.appointmentRescheduleRequest.findMany({
+    where: { appointmentId },
+    select: {
+      delayMinutes: true,
+      createdAt: true,
+      respondedAt: true,
+      expiresAt: true,
+      status: true,
+      originalStartAt: true,
+    },
+  });
+  if (requests.some((request) => shieldsNoShow(request))) {
     return { changed: false, clientId: appointment.clientId };
   }
   const updated = await db.appointment.updateMany({
