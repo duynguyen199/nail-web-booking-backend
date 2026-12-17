@@ -8,11 +8,39 @@ import { redactMessage } from 'src/config/redact';
 import { readSchedulingPolicy } from 'src/scheduling/policy';
 
 const ATTEMPTS = 5;
+const RECOVERY_BATCH = 50;
+const RECOVERY_BATCHES = 20;
+const SUPPORTED_QUEUES = [
+  'notification',
+  'reminderQueue',
+  'autoCancel',
+] as const;
+
+type SupportedQueue = (typeof SUPPORTED_QUEUES)[number];
 
 type JobPayload = {
   appointmentId: string;
   startAt: string;
 };
+
+type OutboxRow = {
+  id: string;
+  dedupeKey: string;
+  queue: string;
+  jobName: string;
+  payload: Prisma.JsonValue;
+  runAt: Date;
+  attempts: number;
+};
+
+/**
+ * BullMQ custom ids may not contain a colon. The database keeps the readable
+ * dedupe key, including keys already stored for appointments, and this form
+ * is what Redis receives.
+ */
+export function bullJobId(dedupeKey: string): string {
+  return dedupeKey.replaceAll(':', '-');
+}
 
 @Injectable()
 export class JobDispatch implements OnModuleInit {
@@ -67,67 +95,78 @@ export class JobDispatch implements OnModuleInit {
   }
 
   async recover(): Promise<number> {
-    const pending = await this.prisma.notificationOutbox.findMany({
-      where: { deliveredAt: null },
-      orderBy: { runAt: 'asc' },
-      take: 100,
-    });
     let recovered = 0;
-    for (const row of pending) {
-      if (
-        row.queue !== 'notification' &&
-        row.queue !== 'reminderQueue' &&
-        row.queue !== 'autoCancel'
-      ) {
-        continue;
-      }
-      if (row.queue === 'notification') {
-        try {
-          const notice = asNotice(row.payload);
-          await this.notifications.createNotification(
-            notice.userId,
-            notice.type,
-            {
-              title: notice.title,
-              body: notice.body,
-            },
-          );
-          await this.markDelivered(row.id);
-          recovered += 1;
-        } catch (error: unknown) {
-          await this.prisma.notificationOutbox.update({
-            where: { id: row.id },
-            data: { attempts: { increment: 1 }, lastError: messageOf(error) },
-          });
-        }
-        continue;
-      }
-      const payload = asPayload(row.payload);
-      const delay = Math.max(0, row.runAt.getTime() - Date.now());
-      try {
-        await this.queueFor(row.queue).add(
-          row.jobName,
-          payload,
-          jobOptions(row.dedupeKey, delay),
-        );
-        await this.markDelivered(row.id);
-        recovered += 1;
-      } catch (error: unknown) {
-        if (alreadyQueued(error)) {
-          await this.markDelivered(row.id);
-          recovered += 1;
-          continue;
-        }
-        await this.prisma.notificationOutbox.update({
-          where: { id: row.id },
-          data: {
-            attempts: { increment: 1 },
-            lastError: messageOf(error),
+    let cursor: { runAt: Date; id: string } | null = null;
+    for (let batch = 0; batch < RECOVERY_BATCHES; batch += 1) {
+      const pending: OutboxRow[] =
+        await this.prisma.notificationOutbox.findMany({
+          where: {
+            deliveredAt: null,
+            attempts: { lt: ATTEMPTS },
+            queue: { in: [...SUPPORTED_QUEUES] },
+            ...(cursor
+              ? {
+                  OR: [
+                    { runAt: { gt: cursor.runAt } },
+                    { runAt: cursor.runAt, id: { gt: cursor.id } },
+                  ],
+                }
+              : {}),
           },
+          orderBy: [{ runAt: 'asc' }, { id: 'asc' }],
+          take: RECOVERY_BATCH,
         });
+      if (pending.length === 0) break;
+      for (const row of pending) {
+        if (await this.deliverPending(row)) recovered += 1;
       }
+      const last = pending[pending.length - 1];
+      cursor = { runAt: last.runAt, id: last.id };
+      if (pending.length < RECOVERY_BATCH) break;
     }
     return recovered;
+  }
+
+  private async deliverPending(row: OutboxRow): Promise<boolean> {
+    const claimed = await this.prisma.notificationOutbox.updateMany({
+      where: { id: row.id, deliveredAt: null, attempts: row.attempts },
+      data: { attempts: { increment: 1 } },
+    });
+    if (claimed.count !== 1) return false;
+    try {
+      if (row.queue === 'notification') {
+        const notice = asNotice(row.payload);
+        await this.notifications.createNotification(
+          notice.userId,
+          notice.type,
+          {
+            title: notice.title,
+            body: notice.body,
+          },
+        );
+      } else {
+        await this.queueFor(row.queue).add(
+          row.jobName,
+          asPayload(row.payload),
+          jobOptions(
+            bullJobId(row.dedupeKey),
+            Math.max(0, row.runAt.getTime() - Date.now()),
+          ),
+        );
+      }
+      await this.markDelivered(row.id);
+      return true;
+    } catch (error: unknown) {
+      if (row.queue !== 'notification' && alreadyQueued(error)) {
+        await this.markDelivered(row.id);
+        return true;
+      }
+      await this.prisma.notificationOutbox.update({
+        where: { id: row.id },
+        data: { lastError: messageOf(error) },
+      });
+      return false;
+    }
   }
 
   private async enqueue(
@@ -160,7 +199,7 @@ export class JobDispatch implements OnModuleInit {
       await this.queueFor(queueName).add(
         jobName,
         payload,
-        jobOptions(dedupeKey, delay),
+        jobOptions(bullJobId(dedupeKey), delay),
       );
       await this.prisma.notificationOutbox.update({
         where: { dedupeKey },
@@ -188,16 +227,33 @@ export class JobDispatch implements OnModuleInit {
     const row = await this.prisma.notificationOutbox.findUnique({
       where: { dedupeKey },
     });
-    if (!row) return;
-    try {
-      await this.queueFor(row.queue).remove(dedupeKey);
-    } catch (error: unknown) {
-      this.logger.warn(`Could not remove ${dedupeKey}: ${messageOf(error)}`);
-    }
+    if (!row || !isSupportedQueue(row.queue)) return;
+    await this.removeQueued(row.queue, dedupeKey);
     await this.prisma.notificationOutbox.update({
       where: { dedupeKey },
       data: { deliveredAt: new Date(), lastError: 'cancelled' },
     });
+  }
+
+  private async removeQueued(
+    queueName: SupportedQueue,
+    dedupeKey: string,
+  ): Promise<void> {
+    const queue = this.queueFor(queueName);
+    const safeId = bullJobId(dedupeKey);
+    try {
+      await queue.remove(safeId);
+    } catch (error: unknown) {
+      this.logger.warn(`Could not remove ${safeId}: ${messageOf(error)}`);
+    }
+    if (safeId === dedupeKey) return;
+    try {
+      await queue.remove(dedupeKey);
+    } catch (error: unknown) {
+      this.logger.warn(
+        `Could not remove a previously stored job: ${messageOf(error)}`,
+      );
+    }
   }
 
   private queueFor(queueName: string): Queue {
@@ -212,6 +268,10 @@ export class JobDispatch implements OnModuleInit {
       data: { deliveredAt: new Date(), lastError: null },
     });
   }
+}
+
+function isSupportedQueue(queueName: string): queueName is SupportedQueue {
+  return (SUPPORTED_QUEUES as readonly string[]).includes(queueName);
 }
 
 function jobOptions(jobId: string, delay: number): JobsOptions {

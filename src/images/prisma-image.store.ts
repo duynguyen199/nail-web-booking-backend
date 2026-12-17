@@ -227,6 +227,13 @@ export class PrismaImageStore implements ImageStore {
     });
   }
 
+  listForAppointment(appointmentId: string): Promise<StoredRow[]> {
+    return this.client().storedImage.findMany({
+      where: { appointmentId, purpose: 'APPOINTMENT_REFERENCE' },
+      orderBy: { createdAt: 'asc' },
+    });
+  }
+
   listForOwnerPurpose(
     ownerId: string,
     purpose: ImagePurpose,

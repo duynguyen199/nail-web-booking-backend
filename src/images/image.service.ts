@@ -330,6 +330,22 @@ export class ImageService {
     return this.view(image);
   }
 
+  async listAppointmentReferences(
+    userId: string,
+    appointmentId: string,
+  ): Promise<StoredImageView[]> {
+    const appointment = await this.store.findAppointment(appointmentId);
+    if (!appointment) throw new NotFoundException('Appointment not found');
+    if (appointment.clientId !== userId && appointment.techId !== userId) {
+      const account = await this.store.findAccount(userId);
+      if (account?.role !== 'ADMIN') {
+        throw new ForbiddenException('You cannot view these reference images');
+      }
+    }
+    const images = await this.store.listForAppointment(appointmentId);
+    return images.map((image) => this.view(image));
+  }
+
   async replace(
     userId: string,
     imageId: string,

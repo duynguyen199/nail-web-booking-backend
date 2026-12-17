@@ -169,6 +169,20 @@ export class ImageController {
     );
   }
 
+  @Get('appointments/:appointmentId')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth('access-token')
+  @ApiOkResponse({
+    description:
+      'Private reference images for an appointment the caller is allowed to see',
+  })
+  listAppointmentReferences(
+    @Req() req: AuthenticatedRequest,
+    @Param('appointmentId', ParseUUIDPipe) appointmentId: string,
+  ) {
+    return this.images.listAppointmentReferences(req.user.id, appointmentId);
+  }
+
   @Post('maintenance/cleanup')
   @HttpCode(200)
   @UseGuards(JwtAuthGuard)

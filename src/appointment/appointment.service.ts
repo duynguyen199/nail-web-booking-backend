@@ -9,6 +9,7 @@ import { addMinutes } from 'date-fns';
 import {
   Appointment,
   AppointmentStatus,
+  ImagePurpose,
   NotificationType,
   Prisma,
   RescheduleRequestStatus,
@@ -156,11 +157,11 @@ export class AppointmentService {
         'You do not have permission for this action',
       );
     }
-    this.assertTransition(existing.status, AppointmentStatus.CONFIRMED);
-    const appointment = await this.prismaService.appointment.update({
-      where: { id },
-      data: { status: AppointmentStatus.CONFIRMED },
-    });
+    const appointment = await this.decide(
+      id,
+      AppointmentStatus.PENDING,
+      AppointmentStatus.CONFIRMED,
+    );
     await this.jobs.scheduleAppointment(appointment.id, appointment.startAt);
     await this.notify(
       appointment.clientId,
@@ -183,11 +184,12 @@ export class AppointmentService {
         'You do not have permission for this action',
       );
     }
-    this.assertTransition(existing.status, AppointmentStatus.DENIED);
-    const appointment = await this.prismaService.appointment.update({
-      where: { id },
-      data: { status: AppointmentStatus.DENIED, reason },
-    });
+    const appointment = await this.decide(
+      id,
+      AppointmentStatus.PENDING,
+      AppointmentStatus.DENIED,
+      { reason },
+    );
     await this.jobs.cancelAppointmentJobs(existing.id, existing.startAt);
     await this.notify(
       appointment.clientId,
@@ -255,12 +257,15 @@ export class AppointmentService {
       );
     }
     this.assertTransition(existing.status, AppointmentStatus.RESCHEDULED);
-    this.assertNotice(
-      actor,
-      existing,
-      readSchedulingPolicy().rescheduleNoticeHours,
-      'rescheduled',
-    );
+    const waived = await this.delayWaivesPenalty(existing.id);
+    if (!waived) {
+      this.assertNotice(
+        actor,
+        existing,
+        readSchedulingPolicy().rescheduleNoticeHours,
+        'rescheduled',
+      );
+    }
     const start = requiredInstant(startAt);
     if (start.getTime() < Date.now()) {
       throw new BadRequestException('Appointments cannot start in the past');
@@ -293,7 +298,7 @@ export class AppointmentService {
           bufferMinutes: existing.bufferMinutes,
           ignoreAppointmentId: existing.id,
         });
-        return tx.appointment.create({
+        const successor = await tx.appointment.create({
           data: {
             clientId: existing.clientId,
             techId: existing.techId,
@@ -312,6 +317,14 @@ export class AppointmentService {
             status: AppointmentStatus.PENDING,
           },
         });
+        await tx.storedImage.updateMany({
+          where: {
+            appointmentId: existing.id,
+            purpose: ImagePurpose.APPOINTMENT_REFERENCE,
+          },
+          data: { appointmentId: successor.id },
+        });
+        return successor;
       });
       await this.jobs.cancelAppointmentJobs(existing.id, existing.startAt);
       await this.notify(
@@ -341,12 +354,27 @@ export class AppointmentService {
       );
     }
     this.assertTransition(existing.status, AppointmentStatus.COMPLETED);
+    const now = new Date();
     await this.prismaService.$transaction(async (tx) => {
       const updated = await tx.appointment.updateMany({
-        where: { id, status: existing.status },
+        where: {
+          id,
+          status: existing.status,
+          startAt: { lte: now },
+        },
         data: { status: AppointmentStatus.COMPLETED },
       });
       if (updated.count !== 1) {
+        const current = await tx.appointment.findUnique({ where: { id } });
+        if (
+          current &&
+          current.status === existing.status &&
+          current.startAt.getTime() > now.getTime()
+        ) {
+          throw new BadRequestException(
+            'An appointment cannot be completed before it starts',
+          );
+        }
         throw new ConflictException('This appointment was already updated');
       }
       await this.supersedePending(tx, id);
@@ -438,6 +466,24 @@ export class AppointmentService {
       message: 'Check-in successful!',
       status: AppointmentStatus.CHECKED_IN,
     };
+  }
+
+  private async decide(
+    id: string,
+    from: AppointmentStatus,
+    to: AppointmentStatus,
+    extra: Prisma.AppointmentUpdateManyMutationInput = {},
+  ): Promise<Appointment> {
+    return this.prismaService.$transaction(async (tx) => {
+      const updated = await tx.appointment.updateMany({
+        where: { id, status: from },
+        data: { status: to, ...extra },
+      });
+      if (updated.count !== 1) {
+        throw new ConflictException('This appointment was already updated');
+      }
+      return tx.appointment.findUniqueOrThrow({ where: { id } });
+    });
   }
 
   private async supersedePending(

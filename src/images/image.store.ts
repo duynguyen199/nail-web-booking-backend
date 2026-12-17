@@ -40,6 +40,7 @@ export interface ImageStore {
   ): Promise<StoredRow>;
   findImage(id: string): Promise<StoredRow | null>;
   listForDesign(portfolioImageId: string): Promise<StoredRow[]>;
+  listForAppointment(appointmentId: string): Promise<StoredRow[]>;
   listForOwnerPurpose(
     ownerId: string,
     purpose: ImagePurpose,
