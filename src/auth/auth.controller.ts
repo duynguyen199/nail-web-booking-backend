@@ -28,7 +28,12 @@ import {
   RoleChangeDto,
   TechnicianStatusDto,
 } from './dto/role-change.dto';
-import { DisableMfaDto, MfaCodeDto } from './dto/mfa.dto';
+import {
+  DisableMfaDto,
+  MfaCodeDto,
+  RegenerateRecoveryCodesDto,
+  VerifyMfaDto,
+} from './dto/mfa.dto';
 import { EmailDto } from './dto/email.dto';
 import { ProvisionAdminDto } from './dto/provision-admin.dto';
 import { RefreshTokenDto } from './dto/refresh-token.dto';
@@ -128,8 +133,32 @@ export class AuthController {
 
   @Post('mfa/verify')
   @HttpCode(200)
-  verifyMfa(@Body() dto: MfaCodeDto) {
+  @ApiOkResponse({
+    description:
+      'Session issued after a valid authenticator code or an unused recovery code. A recovery code works once.',
+  })
+  verifyMfa(@Body() dto: VerifyMfaDto) {
     return this.authService.verifyMfa(dto.mfaToken, dto.code);
+  }
+
+  @Post('mfa/recovery-codes')
+  @HttpCode(200)
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth('access-token')
+  @ApiOkResponse({
+    description:
+      'Replaces every recovery code. The new codes are returned once. Requires the password and a current authenticator or unused recovery code.',
+  })
+  regenerateRecoveryCodes(
+    @Req() req: AuthenticatedRequest,
+    @Body() dto: RegenerateRecoveryCodesDto,
+  ) {
+    this.rates.consume('mfa-recovery', clientAddress(undefined, req.ip ?? ''));
+    return this.authService.regenerateRecoveryCodes(
+      req.user.id,
+      dto.password,
+      dto.code,
+    );
   }
 
   @Post('mfa/disable')

@@ -1,6 +1,6 @@
 import { HttpException, Injectable } from '@nestjs/common';
 
-type Bucket = 'signin' | 'recovery';
+type Bucket = 'signin' | 'recovery' | 'mfa-recovery';
 
 @Injectable()
 export class RequestRateLimiter {
@@ -28,6 +28,9 @@ export function ruleFor(
   const windowMs = positiveInt(env.AUTH_RATE_WINDOW_MS, 15 * 60 * 1000);
   if (bucket === 'signin') {
     return { max: positiveInt(env.AUTH_SIGNIN_MAX, 30), windowMs };
+  }
+  if (bucket === 'mfa-recovery') {
+    return { max: positiveInt(env.AUTH_MFA_RECOVERY_MAX, 8), windowMs };
   }
   return { max: positiveInt(env.AUTH_RECOVERY_MAX, 8), windowMs };
 }

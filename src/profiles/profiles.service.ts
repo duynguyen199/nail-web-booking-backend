@@ -76,12 +76,15 @@ export class ProfilesService {
     if (dto.fullName !== undefined) {
       profileData.fullName = dto.fullName.trim();
     }
-    if (dto.nailPreferences !== undefined) {
-      profileData.nailPreferences = normalizePreferences(dto.nailPreferences);
-    }
     const existing = await this.db.clientProfile.findUnique({
       where: { userId },
     });
+    if (dto.nailPreferences !== undefined) {
+      profileData.nailPreferences = mergePreferences(
+        readPreferences(existing?.nailPreferences),
+        dto.nailPreferences,
+      );
+    }
     const profile =
       Object.keys(profileData).length === 0 && existing
         ? existing
@@ -413,15 +416,30 @@ function technicianPatch(dto: UpdateTechnicianProfileDto): TechProfilePatch {
   return data;
 }
 
-function normalizePreferences(
-  value: UpdateClientProfileDto['nailPreferences'],
+function mergePreferences(
+  current: NailPreferences,
+  patch: UpdateClientProfileDto['nailPreferences'],
 ): NailPreferences {
   return {
-    shapes: value?.shapes ?? [],
-    lengths: value?.lengths ?? [],
-    colors: value?.colors ?? [],
-    notes: value?.notes ?? null,
+    shapes: patch?.shapes ?? current.shapes,
+    lengths: patch?.lengths ?? current.lengths,
+    colors: patch?.colors ?? current.colors,
+    notes: patch?.notes !== undefined ? patch.notes : current.notes,
+    location: preferenceText(patch?.location, current.location),
+    budget: preferenceText(patch?.budget, current.budget),
+    occasion: preferenceText(patch?.occasion, current.occasion),
+    style: preferenceText(patch?.style, current.style),
+    finish: preferenceText(patch?.finish, current.finish),
   };
+}
+
+function preferenceText(
+  patch: string | undefined,
+  current: string | null,
+): string | null {
+  if (patch === undefined) return current;
+  const trimmed = patch.trim();
+  return trimmed.length === 0 ? null : trimmed;
 }
 
 function readPreferences(value: unknown): NailPreferences {
@@ -434,6 +452,11 @@ function readPreferences(value: unknown): NailPreferences {
     lengths: stringList(record.lengths),
     colors: stringList(record.colors),
     notes: typeof record.notes === 'string' ? record.notes : null,
+    location: typeof record.location === 'string' ? record.location : null,
+    budget: typeof record.budget === 'string' ? record.budget : null,
+    occasion: typeof record.occasion === 'string' ? record.occasion : null,
+    style: typeof record.style === 'string' ? record.style : null,
+    finish: typeof record.finish === 'string' ? record.finish : null,
   };
 }
 

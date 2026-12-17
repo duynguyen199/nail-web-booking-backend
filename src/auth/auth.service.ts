@@ -35,6 +35,7 @@ import type { JwtPayload } from './jwt.payload.interface';
 import { decryptSecret, encryptSecret, mfaKeyMaterial } from './mfa-crypto';
 import { adminMfaRequired } from './mfa-policy';
 import { generateTotpSecret, otpauthUrl, verifyTotp } from './totp';
+import { generateRecoveryCodes, hashRecoveryCode } from './recovery-codes';
 
 const PASSWORD_ROUNDS = 12;
 
@@ -201,6 +202,7 @@ export class AuthService {
     refreshToken: string;
     expiresIn: number;
     user: PublicUser;
+    recoveryCodes: string[];
   }> {
     const payload = this.readMfaToken(mfaToken, 'mfa-setup');
     if (!payload.secret) {
@@ -214,7 +216,9 @@ export class AuthService {
       where: { id: payload.sub },
       data: { mfaEnabled: true, mfaSecret: payload.secret },
     });
-    return this.issueSession(user);
+    const recoveryCodes = await this.replaceRecoveryCodes(user.id);
+    const session = await this.issueSession(user);
+    return { ...session, recoveryCodes };
   }
 
   async verifyMfa(
@@ -233,7 +237,7 @@ export class AuthService {
       throw new UnauthorizedException('Authenticator is not enabled');
     }
     const secret = decryptSecret(user.mfaSecret, mfaKeyMaterial());
-    if (!verifyTotp(secret, code)) {
+    if (!(await this.acceptMfaFactor(user.id, secret, code))) {
       throw new UnauthorizedException('Invalid authenticator code');
     }
     return this.issueSession(user);
@@ -253,15 +257,39 @@ export class AuthService {
     }
     const passwordMatches = await compare(password, user.password);
     const secret = decryptSecret(user.mfaSecret, mfaKeyMaterial());
-    if (!passwordMatches || !verifyTotp(secret, code)) {
+    if (
+      !passwordMatches ||
+      !(await this.acceptMfaFactor(user.id, secret, code))
+    ) {
       throw new UnauthorizedException('Invalid password or authenticator code');
     }
+    await this.db.mfaRecoveryCode.deleteMany({ where: { userId: user.id } });
     const updated = await this.db.user.update({
       where: { id: user.id },
       data: { mfaEnabled: false, mfaSecret: null },
     });
     await this.logoutAll(user.id);
     return toPublicUser(updated);
+  }
+
+  async regenerateRecoveryCodes(
+    userId: string,
+    password: string,
+    code: string,
+  ): Promise<{ recoveryCodes: string[] }> {
+    const user = await this.requireUser(userId);
+    if (!user.mfaEnabled || !user.mfaSecret) {
+      throw new BadRequestException('Authenticator is not enabled');
+    }
+    const passwordMatches = await compare(password, user.password);
+    const secret = decryptSecret(user.mfaSecret, mfaKeyMaterial());
+    if (
+      !passwordMatches ||
+      !(await this.acceptMfaFactor(user.id, secret, code))
+    ) {
+      throw new UnauthorizedException('Invalid password or authenticator code');
+    }
+    return { recoveryCodes: await this.replaceRecoveryCodes(user.id) };
   }
 
   async forgotPassword(email: string): Promise<void> {
@@ -644,6 +672,31 @@ export class AuthService {
       throw new BadRequestException('Invalid or expired token');
     }
     return { userId: record.userId };
+  }
+
+  private async acceptMfaFactor(
+    userId: string,
+    secret: string,
+    code: string,
+  ): Promise<boolean> {
+    if (verifyTotp(secret, code.trim())) return true;
+    const consumed = await this.db.mfaRecoveryCode.updateMany({
+      where: { userId, codeHash: hashRecoveryCode(code), usedAt: null },
+      data: { usedAt: new Date() },
+    });
+    return consumed.count === 1;
+  }
+
+  private async replaceRecoveryCodes(userId: string): Promise<string[]> {
+    const recoveryCodes = generateRecoveryCodes();
+    await this.db.mfaRecoveryCode.deleteMany({ where: { userId } });
+    await this.db.mfaRecoveryCode.createMany({
+      data: recoveryCodes.map((code) => ({
+        userId,
+        codeHash: hashRecoveryCode(code),
+      })),
+    });
+    return recoveryCodes;
   }
 
   private async revokeFamily(familyId: string): Promise<void> {

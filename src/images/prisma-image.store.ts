@@ -1,3 +1,4 @@
+import { Prisma } from 'generated/prisma';
 import { PrismaService } from 'src/prisma/prisma.service';
 import type { ImageStore } from './image.store';
 import type {
@@ -220,9 +221,9 @@ export class PrismaImageStore implements ImageStore {
   }
 
   listForDesign(portfolioImageId: string): Promise<StoredRow[]> {
-    return this.db.storedImage.findMany({
+    return this.client().storedImage.findMany({
       where: { portfolioImageId },
-      orderBy: { createdAt: 'asc' },
+      orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
     });
   }
 
@@ -258,6 +259,120 @@ export class PrismaImageStore implements ImageStore {
       keys.push({ bucket: null, key: design.key });
     }
     return keys;
+  }
+
+  async setPhotoOrder(photoIds: string[]): Promise<void> {
+    const prisma = this.client();
+    await prisma.$transaction(
+      photoIds.map((id, index) =>
+        prisma.storedImage.update({
+          where: { id },
+          data: { sortOrder: index },
+        }),
+      ),
+    );
+  }
+
+  async hasInspirationShare(
+    imageId: string,
+    technicianId: string,
+  ): Promise<boolean> {
+    const row = await this.client().inspirationShare.findFirst({
+      where: { imageId, technicianId },
+      select: { id: true },
+    });
+    return row !== null;
+  }
+
+  async pageForOwnerPurpose(
+    ownerId: string,
+    purpose: ImagePurpose,
+    skip: number,
+    take: number,
+  ): Promise<{ rows: StoredRow[]; total: number }> {
+    const where = { ownerId, purpose };
+    const [total, rows] = await Promise.all([
+      this.client().storedImage.count({ where }),
+      this.client().storedImage.findMany({
+        where,
+        orderBy: { createdAt: 'desc' },
+        skip,
+        take,
+      }),
+    ]);
+    return { total, rows };
+  }
+
+  findAccount(id: string) {
+    return this.client().user.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        role: true,
+        accountStatus: true,
+        technicianStatus: true,
+      },
+    });
+  }
+
+  async saveInspirationShare(input: {
+    imageId: string;
+    ownerId: string;
+    technicianId: string;
+  }): Promise<{ id: string; technicianId: string; createdAt: Date }> {
+    try {
+      return await this.client().inspirationShare.create({
+        data: input,
+        select: { id: true, technicianId: true, createdAt: true },
+      });
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2002'
+      ) {
+        const existing = await this.client().inspirationShare.findFirst({
+          where: {
+            imageId: input.imageId,
+            technicianId: input.technicianId,
+          },
+          select: { id: true, technicianId: true, createdAt: true },
+        });
+        if (existing) return existing;
+      }
+      throw error;
+    }
+  }
+
+  async revokeInspirationShare(
+    imageId: string,
+    ownerId: string,
+    technicianId: string,
+  ): Promise<void> {
+    await this.client().inspirationShare.deleteMany({
+      where: { imageId, ownerId, technicianId },
+    });
+  }
+
+  async pageSharedInspiration(
+    technicianId: string,
+    skip: number,
+    take: number,
+  ): Promise<{ rows: StoredRow[]; total: number }> {
+    const where = { shares: { some: { technicianId } } };
+    const [total, rows] = await Promise.all([
+      this.client().storedImage.count({ where }),
+      this.client().storedImage.findMany({
+        where,
+        orderBy: { createdAt: 'desc' },
+        skip,
+        take,
+      }),
+    ]);
+    return { total, rows };
+  }
+
+  private client(): PrismaService {
+    return this.db as unknown as PrismaService;
   }
 
   async notifyPortfolioUpload(userId: string): Promise<void> {

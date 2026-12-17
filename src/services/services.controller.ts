@@ -27,6 +27,7 @@ import {
 } from '@nestjs/swagger';
 import { Service } from '../types/prisma';
 import { UpdateServiceDto } from './dto/update-service.dto';
+import { UpdateTechnicianServiceDto } from './dto/update-technician-service.dto';
 import { RolesGuard } from 'src/auth/roles.guard';
 import { AuthenticatedRequest } from 'src/auth/authenticated-request';
 @ApiTags('services')
@@ -129,6 +130,39 @@ export class ServicesController {
     @Query('price') price?: number,
   ) {
     return this.servicesService.getListService(page, limit, sortPrice, price);
+  }
+
+  @Patch('technician/:id')
+  @UseGuards(RolesGuard)
+  @Roles('NAIL_TECH', 'ADMIN')
+  @ApiBearerAuth('access-token')
+  @ApiBody({ type: UpdateTechnicianServiceDto })
+  @ApiOkResponse({
+    description:
+      'Updates this technician’s price, duration, or whether the offering is active. Existing appointment prices stay as booked.',
+  })
+  updateTechnicianService(
+    @Req() req: { user: { id: string; role: string } },
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateTechnicianServiceDto,
+  ) {
+    return this.servicesService.updateTechnicianService(req.user, id, dto);
+  }
+
+  @Delete('technician/:id')
+  @HttpCode(204)
+  @UseGuards(RolesGuard)
+  @Roles('NAIL_TECH', 'ADMIN')
+  @ApiBearerAuth('access-token')
+  @ApiOkResponse({
+    description:
+      'Removes the technician offering and unlinks designs. Booked appointment prices are not rewritten.',
+  })
+  removeTechnicianService(
+    @Req() req: { user: { id: string; role: string } },
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.servicesService.removeTechnicianService(req.user, id);
   }
 
   @Delete('/:id')
