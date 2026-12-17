@@ -7,6 +7,7 @@ import { EventEmitter2 } from '@nestjs/event-emitter';
 type NotificationContent = {
   title: string;
   body?: string;
+  payload?: Prisma.InputJsonObject;
 };
 
 @Injectable()
@@ -23,6 +24,7 @@ export class NotificationService {
     const payload: Prisma.InputJsonObject = {
       title: content.title,
       ...(content.body === undefined ? {} : { body: content.body }),
+      ...(content.payload ?? {}),
     };
     const notifi = await this.prismaService.notification.create({
       data: {

@@ -1568,7 +1568,7 @@
             "access-token": []
           }
         ],
-        "summary": "Move an appointment. The previous row becomes RESCHEDULED and a new pending appointment keeps the original price and duration.",
+        "summary": "Client move. The previous row becomes RESCHEDULED and a new pending appointment keeps the original price and duration. A technician cannot move a confirmed appointment here; the client must accept a reschedule request.",
         "tags": [
           "Appointment"
         ]
@@ -1711,6 +1711,183 @@
         },
         "tags": [
           "notifications"
+        ]
+      }
+    },
+    "/appointment-reschedule/preview": {
+      "post": {
+        "operationId": "RescheduleController_preview",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreviewRescheduleDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Affected appointments and whether each proposed time is free"
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "summary": "Preview confirmed appointments a delay or a new time would affect. Nothing is saved.",
+        "tags": [
+          "Appointment reschedule"
+        ]
+      }
+    },
+    "/appointment-reschedule": {
+      "post": {
+        "operationId": "RescheduleController_create",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateRescheduleRequestsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Separate pending requests, one per appointment"
+          },
+          "409": {
+            "description": "A proposed time conflicts with a booking or another pending request"
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "summary": "Send one reschedule request per selected confirmed appointment. The original time stays reserved until the client accepts.",
+        "tags": [
+          "Appointment reschedule"
+        ]
+      },
+      "get": {
+        "operationId": "RescheduleController_list",
+        "parameters": [
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Reschedule requests and the snapshotted appointment"
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "summary": "List reschedule requests for the signed-in client or technician. Administrators can see every request.",
+        "tags": [
+          "Appointment reschedule"
+        ]
+      }
+    },
+    "/appointment-reschedule/{id}/accept": {
+      "post": {
+        "operationId": "RescheduleController_accept",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "409": {
+            "description": "The request was already answered, expired, or the proposed time is no longer free. The original appointment is kept when the time is gone."
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "summary": "Accept the proposed time. The original appointment becomes RESCHEDULED and a confirmed appointment keeps the same service, price, duration, and design. Availability is checked again inside the transaction.",
+        "tags": [
+          "Appointment reschedule"
+        ]
+      }
+    },
+    "/appointment-reschedule/{id}/decline": {
+      "post": {
+        "operationId": "RescheduleController_decline",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "summary": "Decline the proposal and keep the original appointment.",
+        "tags": [
+          "Appointment reschedule"
+        ]
+      }
+    },
+    "/appointment-reschedule/{id}/withdraw": {
+      "post": {
+        "operationId": "RescheduleController_withdraw",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "summary": "Withdraw a pending request. The original appointment is unchanged.",
+        "tags": [
+          "Appointment reschedule"
         ]
       }
     },
@@ -4017,7 +4194,13 @@
               "APPOINTMENT_CHECKED_IN",
               "APPOINTMENT_CANCELLED",
               "APPOINTMENT_NO_SHOW",
-              "APPOINTMENT_RESCHEDULED"
+              "APPOINTMENT_RESCHEDULED",
+              "APPOINTMENT_RESCHEDULE_REQUESTED",
+              "APPOINTMENT_RESCHEDULE_ACCEPTED",
+              "APPOINTMENT_RESCHEDULE_DECLINED",
+              "APPOINTMENT_RESCHEDULE_WITHDRAWN",
+              "APPOINTMENT_RESCHEDULE_EXPIRED",
+              "APPOINTMENT_RESCHEDULE_UNAVAILABLE"
             ],
             "description": "Type of the notification"
           },
@@ -4036,6 +4219,82 @@
           "type",
           "title"
         ]
+      },
+      "PreviewRescheduleDto": {
+        "type": "object",
+        "properties": {
+          "delayMinutes": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 720
+          },
+          "appointmentIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "proposedStartAt": {
+            "type": "string"
+          }
+        }
+      },
+      "ProposalDto": {
+        "type": "object",
+        "properties": {
+          "appointmentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "proposedStartAt": {
+            "type": "string",
+            "example": "2027-06-14T15:00:00.000Z"
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "personalizedMessage": {
+            "type": "string",
+            "maxLength": 1000
+          }
+        },
+        "required": [
+          "appointmentId",
+          "proposedStartAt"
+        ]
+      },
+      "CreateRescheduleRequestsDto": {
+        "type": "object",
+        "properties": {
+          "delayMinutes": {
+            "type": "number",
+            "description": "Shift each selected appointment by this many minutes. Presets are 10, 15, 30, 45, and 60. Any whole number from 1 to 720 is a custom delay.",
+            "minimum": 1,
+            "maximum": 720
+          },
+          "appointmentIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "proposals": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProposalDto"
+            }
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "personalizedMessage": {
+            "type": "string",
+            "maxLength": 1000
+          }
+        }
       },
       "ShareInspirationDto": {
         "type": "object",

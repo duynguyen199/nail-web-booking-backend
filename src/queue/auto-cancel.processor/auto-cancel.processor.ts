@@ -4,6 +4,7 @@ import { Job } from 'bullmq';
 import { AppointmentStatus, NotificationType } from 'generated/prisma';
 import { NotificationService } from 'src/notification/notification.service';
 import { PrismaService } from 'src/prisma/prisma.service';
+import { publishExpiredRequests } from 'src/reschedule/expire-requests';
 import { claimNoShow } from 'src/scheduling/no-show';
 import { readSchedulingPolicy } from 'src/scheduling/policy';
 
@@ -18,6 +19,7 @@ export class AutoCancelProcessor extends WorkerHost {
   }
 
   async process(job: Job<{ appointmentId: string; startAt?: string }>) {
+    await publishExpiredRequests(this.prisma, this.notification);
     const { appointmentId, startAt } = job.data;
     const existing = await this.prisma.appointment.findUnique({
       where: { id: appointmentId },

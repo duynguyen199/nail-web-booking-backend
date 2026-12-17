@@ -7,6 +7,7 @@ import { ProfilesModule } from './profiles/profiles.module';
 import { AvailabilityModule } from './availability/availability.module';
 import { SlotsModule } from './slots/slots.module';
 import { AppointmentModule } from './appointment/appointment.module';
+import { RescheduleModule } from './reschedule/reschedule.module';
 import { S3Module } from './s3/s3.module';
 import { AdminModule } from './admin/admin.module';
 import { ImageModule } from './images/image.module';
@@ -25,6 +26,7 @@ import { SmsModule } from './sms/sms.module';
     AvailabilityModule,
     SlotsModule,
     AppointmentModule,
+    RescheduleModule,
     S3Module,
     ImageModule,
     AdminModule,

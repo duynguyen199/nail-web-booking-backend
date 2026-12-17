@@ -247,7 +247,7 @@ export class AppointmentController {
   @ApiBearerAuth('access-token')
   @ApiOperation({
     summary:
-      'Move an appointment. The previous row becomes RESCHEDULED and a new pending appointment keeps the original price and duration.',
+      'Client move. The previous row becomes RESCHEDULED and a new pending appointment keeps the original price and duration. A technician cannot move a confirmed appointment here; the client must accept a reschedule request.',
   })
   @ApiConflictResponse({ description: 'The new time is already booked' })
   async reschedule(

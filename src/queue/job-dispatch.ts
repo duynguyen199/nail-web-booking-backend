@@ -74,6 +74,13 @@ export class JobDispatch implements OnModuleInit {
     });
     let recovered = 0;
     for (const row of pending) {
+      if (
+        row.queue !== 'notification' &&
+        row.queue !== 'reminderQueue' &&
+        row.queue !== 'autoCancel'
+      ) {
+        continue;
+      }
       if (row.queue === 'notification') {
         try {
           const notice = asNotice(row.payload);

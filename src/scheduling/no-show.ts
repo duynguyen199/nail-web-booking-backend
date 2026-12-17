@@ -1,4 +1,8 @@
-import { AppointmentStatus, Prisma } from 'generated/prisma';
+import {
+  AppointmentStatus,
+  Prisma,
+  RescheduleRequestStatus,
+} from 'generated/prisma';
 import { PrismaService } from 'src/prisma/prisma.service';
 
 const BLOCKING: AppointmentStatus[] = [
@@ -32,6 +36,17 @@ export async function claimNoShow(
     expectedStartAt &&
     appointment.startAt.toISOString() !== expectedStartAt
   ) {
+    return { changed: false, clientId: appointment.clientId };
+  }
+  const acknowledgedDelay = await db.appointmentRescheduleRequest.findFirst({
+    where: {
+      appointmentId,
+      status: RescheduleRequestStatus.PENDING,
+      expiresAt: { gt: new Date() },
+    },
+    select: { id: true },
+  });
+  if (acknowledgedDelay) {
     return { changed: false, clientId: appointment.clientId };
   }
   const updated = await db.appointment.updateMany({
