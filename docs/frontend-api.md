@@ -19,7 +19,65 @@ Validation errors look like `{ "statusCode": 400, "message": ["field must be a U
 
 ## Authentication
 
-Register with `POST /auth/register` or `POST /auth/signup`. The same body works for both. A verification email is sent when SMTP is configured. `POST /auth/verify-email` with `{ "token" }` activates the account. `POST /auth/signin` accepts `{ "username", "password" }` where username may be the email. The response includes `accessToken`, `refreshToken`, and `user` when MFA is not required. If the account has an authenticator, the response is `{ "mfaRequired": true, "mfaToken" }` and `POST /auth/mfa/verify` with `{ "mfaToken", "code" }` finishes sign-in. In production, an administrator without an authenticator receives `{ "mfaSetupRequired": true, "mfaToken", "secret", "otpauthUrl" }` and finishes with `POST /auth/mfa/enable`. Technicians and clients can enroll with `POST /auth/mfa/setup` while signed in. Send the access token on later requests. `POST /auth/refresh` with `{ "refreshToken" }` rotates it. `POST /auth/logout` revokes that refresh token. `POST /auth/logout-all` revokes every session for the caller. A suspended account cannot use an existing access token or refresh token.
+Register with `POST /auth/register` or `POST /auth/signup`. The same body works for both. A verification email is sent when SMTP is configured. `POST /auth/verify-email` with `{ "token" }` activates the account. `POST /auth/signin` accepts `{ "username", "password" }` where username may be the email. The next section describes every authenticator response. Send the access token on later requests. `POST /auth/refresh` with `{ "refreshToken" }` rotates it. Reusing the previous refresh token returns 401 and revokes that session family. `POST /auth/logout` revokes that refresh token. `POST /auth/logout-all` revokes every session for the caller. A suspended or disabled account cannot sign in, refresh, or use an existing access token.
+
+## Authenticator enrollment and sign-in
+
+Codes are 6 digits from an RFC 6238 authenticator (SHA1, 30-second period). The server accepts the previous, current, and next step. `otpauthUrl` uses the issuer `NailBooking` and the account username. Show the secret once, from `secret` or by letting the user scan `otpauthUrl`. Do not store the secret in the browser after enrollment. An `mfaToken` expires after 5 minutes and cannot be sent as an access token.
+
+`user.mfaEnabled` is `true` after enrollment. Administrators must enroll when `ADMIN_MFA_REQUIRED=true`, and in production unless that variable is `false`. Technicians and clients enroll only if they choose to.
+
+### Administrator first sign-in
+
+`POST /auth/signin` with `{ "username", "password" }` returns 200 and no session:
+
+```json
+{
+  "mfaSetupRequired": true,
+  "mfaToken": "setup-token",
+  "secret": "BASE32SECRET",
+  "otpauthUrl": "otpauth://totp/NailBooking:admin?secret=BASE32SECRET&issuer=NailBooking&algorithm=SHA1&digits=6&period=30"
+}
+```
+
+The user adds the account to an authenticator app, then `POST /auth/mfa/enable` with `{ "mfaToken", "code" }`. A correct code returns the normal session:
+
+```json
+{
+  "accessToken": "access-token",
+  "refreshToken": "refresh-token",
+  "expiresIn": 900,
+  "user": { "id": "user-id", "role": "ADMIN", "mfaEnabled": true }
+}
+```
+
+`user` also includes the usual public profile fields. A wrong or expired setup token returns 401 `{ "statusCode": 401, "message": "Invalid authenticator setup" }` or `{ "message": "Invalid authenticator token" }`. A wrong code returns 401 `{ "message": "Invalid authenticator code" }`. Ask the user to sign in again if the setup token expired.
+
+### Later sign-in when an authenticator is enabled
+
+`POST /auth/signin` returns 200:
+
+```json
+{ "mfaRequired": true, "mfaToken": "challenge-token" }
+```
+
+`POST /auth/mfa/verify` with `{ "mfaToken", "code" }` returns the same session shape as enrollment. A wrong code returns 401 `{ "message": "Invalid authenticator code" }`. An expired challenge returns 401 `{ "message": "Invalid authenticator token" }`. Start again at `POST /auth/signin`.
+
+### Optional client and technician enrollment
+
+Sign in normally first. The response includes `accessToken` while `mfaEnabled` is false. Then `POST /auth/mfa/setup` with `Authorization: Bearer <accessToken>` returns `{ "mfaToken", "secret", "otpauthUrl" }`. Finish with `POST /auth/mfa/enable` as above. Calling setup again after enrollment returns 400 `{ "message": "Authenticator is already enabled" }`.
+
+`POST /auth/mfa/disable` with the access token and `{ "password", "code" }` turns MFA off and revokes every session for that user. The response is the public user with `mfaEnabled: false`. The user must sign in again. An administrator returns 403 `{ "message": "Administrators must keep MFA enabled" }` while administrator MFA is required. A wrong password or code returns 401 `{ "message": "Invalid password or authenticator code" }`.
+
+### Account recovery
+
+`POST /auth/forgot-password` with `{ "email" }` returns 204 whether or not the email exists. The message contains a link to `APP_PUBLIC_URL/reset-password?token=...`. The token expires after one hour. `POST /auth/reset-password` with `{ "token", "password" }` returns 204. An invalid or used token returns 401.
+
+`POST /auth/resend-verification` with `{ "email" }` returns 204. `POST /auth/verify-email` with `{ "token" }` returns the public user. An unverified account that tries to sign in receives 403 `{ "message": "Email is not verified" }`.
+
+Sign-in is limited to 30 attempts per 15 minutes per client address. Verification, resend, forgot-password, and reset-password share a limit of 8 attempts per 15 minutes. Both return 429 `{ "message": "Too many requests" }`. The address is the connection address, not `X-Forwarded-For`.
+
+A suspended or disabled account receives 403 `{ "message": "Account is not active" }` from sign-in, refresh, and routes that require the access token. A code that is not 6 digits returns 400 with the validation message list.
 
 Roles are `CLIENT`, `NAIL_TECH`, and `ADMIN`. A technician is bookable only when `accountStatus` is `ACTIVE` and `technicianStatus` is `APPROVED`.
 
