@@ -18,6 +18,7 @@ import {
   dropDisposableDatabase,
   recreateDisposableDatabase,
 } from 'src/testing/isolated-database';
+import { clock } from './request-rules';
 import { RescheduleController } from './reschedule.controller';
 import { RescheduleService } from './reschedule.service';
 import { RequestRateLimiter } from 'src/auth/rate-limit';
@@ -960,6 +961,332 @@ describe('client-approved rescheduling', () => {
       where: { id: earlier },
     });
     expect(kept.status).toBe('CONFIRMED');
+  });
+
+  it('accepts a later delay after the original end and before the proposed start', async () => {
+    const prisma = app.get(PrismaService);
+    const id = await book(CLIENT_A, clientAToken, '2027-12-03T14:00:00.000Z');
+    const created = await request(server())
+      .post('/appointment-reschedule')
+      .set('Authorization', `Bearer ${techToken}`)
+      .send({
+        delayMinutes: 90,
+        appointmentIds: [id],
+        reason: 'An hour and a half later',
+      });
+    expect(created.status).toBe(201);
+    const requestId = textAt(rowsBody(created.body)[0], 'id');
+    await prisma.storedImage.create({
+      data: {
+        ownerId: CLIENT_A,
+        purpose: 'APPOINTMENT_REFERENCE',
+        visibility: 'PRIVATE',
+        bucket: 'nail-private',
+        objectKey: `reference-after-end-${id}`,
+        thumbnailKey: `reference-after-end-${id}-thumb`,
+        contentType: 'image/jpeg',
+        byteSize: 100,
+        width: 8,
+        height: 8,
+        appointmentId: id,
+      },
+    });
+    const proposedStart = new Date('2027-12-03T15:30:00.000Z');
+    await prisma.appointmentRescheduleRequest.update({
+      where: { id: requestId },
+      data: { expiresAt: proposedStart },
+    });
+    const realNow = () => new Date();
+    clock.now = () => new Date(proposedStart.getTime() - 1);
+    let accepted: { status: number; body: unknown } | undefined;
+    try {
+      const response = await request(server())
+        .post(`/appointment-reschedule/${requestId}/accept`)
+        .set('Authorization', `Bearer ${clientAToken}`)
+        .send();
+      accepted = { status: response.status, body: response.body };
+    } finally {
+      clock.now = realNow;
+    }
+    expect(accepted).toMatchObject({ status: 201 });
+    const original = await prisma.appointment.findUniqueOrThrow({
+      where: { id },
+    });
+    const successor = await prisma.appointment.findFirstOrThrow({
+      where: { rescheduledFromId: id },
+    });
+    const photo = await prisma.storedImage.findFirstOrThrow({
+      where: { objectKey: `reference-after-end-${id}` },
+    });
+    expect(original.status).toBe('RESCHEDULED');
+    expect(successor.status).toBe('CONFIRMED');
+    expect(successor.startAt.toISOString()).toBe(proposedStart.toISOString());
+    expect(successor.price).toBe(90);
+    expect(successor.durationMinutes).toBe(60);
+    expect(successor.serviceName).toBe('Gel manicure reschedule');
+    expect(photo.appointmentId).toBe(successor.id);
+
+    const boundaryId = await book(
+      CLIENT_B,
+      clientBToken,
+      '2027-12-04T14:00:00.000Z',
+    );
+    const boundaryRequest = await request(server())
+      .post('/appointment-reschedule')
+      .set('Authorization', `Bearer ${techToken}`)
+      .send({
+        delayMinutes: 90,
+        appointmentIds: [boundaryId],
+        reason: 'Exactly at the proposed start',
+      });
+    expect(boundaryRequest.status).toBe(201);
+    const boundaryRequestId = textAt(rowsBody(boundaryRequest.body)[0], 'id');
+    const boundaryStart = new Date('2027-12-04T15:30:00.000Z');
+    await prisma.appointmentRescheduleRequest.update({
+      where: { id: boundaryRequestId },
+      data: { expiresAt: boundaryStart },
+    });
+    clock.now = () => boundaryStart;
+    let boundary: { status: number } | undefined;
+    try {
+      const response = await request(server())
+        .post(`/appointment-reschedule/${boundaryRequestId}/accept`)
+        .set('Authorization', `Bearer ${clientBToken}`)
+        .send();
+      boundary = { status: response.status };
+    } finally {
+      clock.now = realNow;
+    }
+    expect(boundary?.status).toBe(409);
+    const boundaryRow =
+      await prisma.appointmentRescheduleRequest.findUniqueOrThrow({
+        where: { id: boundaryRequestId },
+      });
+    const boundaryAppointment = await prisma.appointment.findUniqueOrThrow({
+      where: { id: boundaryId },
+    });
+    expect(boundaryRow.status).toBe('EXPIRED');
+    expect(boundaryAppointment.status).toBe('CONFIRMED');
+    expect(boundaryAppointment.startAt.toISOString()).toBe(
+      '2027-12-04T14:00:00.000Z',
+    );
+    expect(
+      await prisma.appointment.count({
+        where: { rescheduledFromId: boundaryId },
+      }),
+    ).toBe(0);
+
+    const resolvedId = await book(
+      CLIENT_A,
+      clientAToken,
+      '2027-12-06T14:00:00.000Z',
+    );
+    const resolvedRequest = await request(server())
+      .post('/appointment-reschedule')
+      .set('Authorization', `Bearer ${techToken}`)
+      .send({
+        delayMinutes: 30,
+        appointmentIds: [resolvedId],
+        reason: 'After the client has arrived',
+      });
+    expect(resolvedRequest.status).toBe(201);
+    const resolvedRequestId = textAt(rowsBody(resolvedRequest.body)[0], 'id');
+    await prisma.appointment.update({
+      where: { id: resolvedId },
+      data: { status: 'CHECKED_IN' },
+    });
+    await prisma.checkin.create({ data: { appointmentId: resolvedId } });
+    const checkedIn = await request(server())
+      .post(`/appointment-reschedule/${resolvedRequestId}/accept`)
+      .set('Authorization', `Bearer ${clientAToken}`)
+      .send();
+    expect(checkedIn.status).toBe(409);
+    expect(
+      (
+        await prisma.appointmentRescheduleRequest.findUniqueOrThrow({
+          where: { id: resolvedRequestId },
+        })
+      ).status,
+    ).toBe('SUPERSEDED');
+    expect(
+      (
+        await prisma.appointment.findUniqueOrThrow({
+          where: { id: resolvedId },
+        })
+      ).status,
+    ).toBe('CHECKED_IN');
+  });
+
+  it('judges no-show protection from the effective closure', async () => {
+    const prisma = app.get(PrismaService);
+    const offering = await prisma.technicianService.findFirstOrThrow({
+      where: { techId: TECH_ID, serviceId: SERVICE_ID },
+    });
+    const now = Date.now();
+    async function seedVisit(startMs: number, clientId: string) {
+      return prisma.appointment.create({
+        data: {
+          clientId,
+          techId: TECH_ID,
+          serviceId: SERVICE_ID,
+          technicianServiceId: offering.id,
+          serviceName: 'Gel manicure reschedule',
+          price: 90,
+          durationMinutes: 60,
+          currency: 'USD',
+          bufferMinutes: 15,
+          startAt: new Date(startMs),
+          endAt: new Date(startMs + 60 * 60_000),
+          status: 'CONFIRMED',
+        },
+      });
+    }
+    const earlyDeadline = await seedVisit(now - 15 * 3_600_000, CLIENT_A);
+    await prisma.appointmentRescheduleRequest.create({
+      data: {
+        appointmentId: earlyDeadline.id,
+        technicianId: TECH_ID,
+        clientId: CLIENT_A,
+        originalStartAt: earlyDeadline.startAt,
+        originalEndAt: earlyDeadline.endAt,
+        proposedStartAt: new Date(
+          earlyDeadline.startAt.getTime() + 30 * 60_000,
+        ),
+        proposedEndAt: new Date(earlyDeadline.endAt.getTime() + 30 * 60_000),
+        delayMinutes: 30,
+        reason: 'Deadline before the visit',
+        personalizedMessage: '',
+        status: 'PENDING',
+        createdAt: new Date(earlyDeadline.startAt.getTime() - 60 * 60_000),
+        expiresAt: new Date(earlyDeadline.startAt.getTime() - 15 * 60_000),
+      },
+    });
+    await app
+      .get(JobDispatch)
+      .scheduleAppointment(earlyDeadline.id, earlyDeadline.startAt);
+    const removedBeforeEarly = cancellations.removed.length;
+
+    const lateDeadline = await seedVisit(now - 13 * 3_600_000, CLIENT_B);
+    await prisma.appointmentRescheduleRequest.create({
+      data: {
+        appointmentId: lateDeadline.id,
+        technicianId: TECH_ID,
+        clientId: CLIENT_B,
+        originalStartAt: lateDeadline.startAt,
+        originalEndAt: lateDeadline.endAt,
+        proposedStartAt: new Date(lateDeadline.startAt.getTime() + 45 * 60_000),
+        proposedEndAt: new Date(lateDeadline.endAt.getTime() + 45 * 60_000),
+        delayMinutes: 45,
+        reason: 'Deadline after the visit started',
+        personalizedMessage: '',
+        status: 'PENDING',
+        createdAt: new Date(lateDeadline.startAt.getTime() - 60 * 60_000),
+        expiresAt: new Date(lateDeadline.startAt.getTime() + 10 * 60_000),
+      },
+    });
+    await app
+      .get(JobDispatch)
+      .scheduleAppointment(lateDeadline.id, lateDeadline.startAt);
+
+    const swept = await request(server())
+      .get('/appointment-reschedule?status=EXPIRED')
+      .set('Authorization', `Bearer ${techToken}`);
+    expect(swept.status).toBe(200);
+    expect(
+      cancellations.removed.some((jobId) =>
+        jobId.startsWith(`auto-cancel:${earlyDeadline.id}:`),
+      ),
+    ).toBe(false);
+    expect(cancellations.removed.length).toBeGreaterThanOrEqual(
+      removedBeforeEarly,
+    );
+    expect(
+      cancellations.removed.some((jobId) =>
+        jobId.startsWith(`auto-cancel:${lateDeadline.id}:`),
+      ),
+    ).toBe(true);
+    expect((await claimNoShow(prisma, earlyDeadline.id)).changed).toBe(true);
+    expect((await claimNoShow(prisma, lateDeadline.id)).changed).toBe(false);
+    expect(
+      (
+        await prisma.appointment.findUniqueOrThrow({
+          where: { id: lateDeadline.id },
+        })
+      ).status,
+    ).toBe('CONFIRMED');
+
+    const supersededLate = await seedVisit(now - 18 * 3_600_000, CLIENT_A);
+    await prisma.appointmentRescheduleRequest.create({
+      data: {
+        appointmentId: supersededLate.id,
+        technicianId: TECH_ID,
+        clientId: CLIENT_A,
+        originalStartAt: supersededLate.startAt,
+        originalEndAt: supersededLate.endAt,
+        proposedStartAt: new Date(
+          supersededLate.startAt.getTime() + 80 * 60_000,
+        ),
+        proposedEndAt: new Date(supersededLate.endAt.getTime() + 80 * 60_000),
+        delayMinutes: 80,
+        reason: 'Replaced after the visit started',
+        personalizedMessage: '',
+        status: 'SUPERSEDED',
+        createdAt: new Date(supersededLate.startAt.getTime() - 60 * 60_000),
+        respondedAt: new Date(supersededLate.startAt.getTime() + 20 * 60_000),
+        expiresAt: new Date(supersededLate.startAt.getTime() + 3 * 3_600_000),
+      },
+    });
+    expect((await claimNoShow(prisma, supersededLate.id)).changed).toBe(false);
+
+    const replaced = await book(
+      CLIENT_A,
+      clientAToken,
+      '2027-12-07T14:00:00.000Z',
+    );
+    const pending = await request(server())
+      .post('/appointment-reschedule')
+      .set('Authorization', `Bearer ${techToken}`)
+      .send({
+        delayMinutes: 60,
+        appointmentIds: [replaced],
+        reason: 'That hour was taken',
+      });
+    expect(pending.status).toBe(201);
+    await book(CLIENT_B, clientBToken, '2027-12-07T15:30:00.000Z');
+    const pendingId = textAt(rowsBody(pending.body)[0], 'id');
+    const lost = await request(server())
+      .post(`/appointment-reschedule/${pendingId}/accept`)
+      .set('Authorization', `Bearer ${clientAToken}`)
+      .send();
+    expect(lost.status).toBe(409);
+    expect(
+      (
+        await prisma.appointmentRescheduleRequest.findUniqueOrThrow({
+          where: { id: pendingId },
+        })
+      ).status,
+    ).toBe('SUPERSEDED');
+    const replacement = await request(server())
+      .post('/appointment-reschedule')
+      .set('Authorization', `Bearer ${techToken}`)
+      .send({
+        proposals: [
+          {
+            appointmentId: replaced,
+            proposedStartAt: '2027-12-07T11:00:00.000Z',
+            reason: 'A morning hour is open',
+          },
+        ],
+      });
+    expect(replacement.status).toBe(201);
+    await request(server())
+      .post(
+        `/appointment-reschedule/${textAt(rowsBody(replacement.body)[0], 'id')}/withdraw`,
+      )
+      .set('Authorization', `Bearer ${techToken}`)
+      .send()
+      .expect(201);
+    expect((await claimNoShow(prisma, replaced)).changed).toBe(true);
   });
 
   it('protects a client after a later delay is closed once the visit has started', async () => {

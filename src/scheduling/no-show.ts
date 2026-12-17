@@ -41,6 +41,7 @@ export async function claimNoShow(
       delayMinutes: true,
       createdAt: true,
       respondedAt: true,
+      expiresAt: true,
       status: true,
       originalStartAt: true,
     },

@@ -14,6 +14,8 @@ export type ExpiredRequest = {
   technicianId: string;
   clientId: string;
   delayMinutes: number;
+  createdAt: Date;
+  expiresAt: Date;
   originalStartAt: Date;
 };
 
@@ -34,6 +36,8 @@ export async function claimExpiredRequests(
       technicianId: true,
       clientId: true,
       delayMinutes: true,
+      createdAt: true,
+      expiresAt: true,
       originalStartAt: true,
     },
     take: 100,

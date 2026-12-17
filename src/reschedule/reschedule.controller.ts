@@ -103,11 +103,11 @@ export class RescheduleController {
   @ApiBearerAuth('access-token')
   @ApiOperation({
     summary:
-      'Accept the proposed time. The original appointment becomes RESCHEDULED and a confirmed appointment keeps the same service, price, duration, and design. The proposed start must still be in the future, and availability is checked again inside the transaction.',
+      'Accept the proposed time. The original appointment becomes RESCHEDULED and a confirmed appointment keeps the same service, price, duration, and design. A later delay on a confirmed visit can be accepted after the original end until the proposed start. Check-in, cancellation, completion, and any other resolution cannot be accepted. Availability is checked again inside the transaction.',
   })
   @ApiConflictResponse({
     description:
-      'The request was already answered, the proposed start has passed, or the time is no longer free. The original appointment is kept. A passed proposal expires. A taken proposal is closed so another time can be sent.',
+      'The request was already answered, the proposed start has passed, the visit was resolved, or the time is no longer free. The original appointment is kept. A passed proposal expires. A taken proposal is closed so another time can be sent.',
   })
   accept(
     @Req() req: AuthenticatedRequest,

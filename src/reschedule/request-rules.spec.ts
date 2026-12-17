@@ -1,14 +1,17 @@
 import { AppointmentStatus } from 'generated/prisma';
 import { zonedParts, zonedTimeToUtc } from 'src/scheduling/time-zone';
 import {
+  acceptanceBlock,
   assertDelayMinutes,
   changeBlock,
   DELAY_PRESETS,
+  effectiveClosureAt,
   qualifiesForPenaltyWaiver,
   requestExpiry,
   shieldsNoShow,
   shiftByMinutes,
   proposedStartHasPassed,
+  shouldReleaseOriginalJobs,
   windowsConflict,
 } from './request-rules';
 
@@ -120,7 +123,8 @@ describe('reschedule request rules', () => {
     const base = {
       delayMinutes: 15,
       createdAt: new Date('2027-06-14T13:00:00.000Z'),
-      respondedAt: null,
+      respondedAt: null as Date | null,
+      expiresAt: new Date('2027-06-14T14:30:00.000Z'),
       status: 'PENDING',
       originalStartAt: start,
     };
@@ -149,8 +153,22 @@ describe('reschedule request rules', () => {
     expect(
       shieldsNoShow({
         ...base,
+        status: 'SUPERSEDED',
+        respondedAt: new Date('2027-06-14T14:10:00.000Z'),
+      }),
+    ).toBe(true);
+    expect(
+      shieldsNoShow({
+        ...base,
         status: 'WITHDRAWN',
         respondedAt: new Date('2027-06-14T13:30:00.000Z'),
+      }),
+    ).toBe(false);
+    expect(
+      shieldsNoShow({
+        ...base,
+        status: 'SUPERSEDED',
+        respondedAt: new Date('2027-06-14T13:40:00.000Z'),
       }),
     ).toBe(false);
     expect(shieldsNoShow({ ...base, delayMinutes: -30 })).toBe(false);
@@ -162,6 +180,55 @@ describe('reschedule request rules', () => {
         respondedAt: new Date('2027-06-14T14:20:00.000Z'),
       }),
     ).toBe(false);
+  });
+
+  it('uses the expiration deadline when a worker records the row late', () => {
+    const start = new Date('2027-06-14T14:00:00.000Z');
+    const lateWorker = new Date('2027-06-14T14:40:00.000Z');
+    const beforeStart = {
+      delayMinutes: 90,
+      createdAt: new Date('2027-06-14T12:00:00.000Z'),
+      respondedAt: lateWorker,
+      expiresAt: new Date('2027-06-14T13:30:00.000Z'),
+      status: 'EXPIRED',
+      originalStartAt: start,
+    };
+    expect(effectiveClosureAt(beforeStart).toISOString()).toBe(
+      '2027-06-14T13:30:00.000Z',
+    );
+    expect(shieldsNoShow(beforeStart)).toBe(false);
+    expect(shouldReleaseOriginalJobs({ ...beforeStart, now: lateWorker })).toBe(
+      false,
+    );
+    const afterStart = {
+      ...beforeStart,
+      expiresAt: new Date('2027-06-14T14:10:00.000Z'),
+    };
+    expect(shieldsNoShow(afterStart)).toBe(true);
+    expect(shouldReleaseOriginalJobs({ ...afterStart, now: lateWorker })).toBe(
+      true,
+    );
+    expect(
+      shieldsNoShow({
+        ...beforeStart,
+        status: 'PENDING',
+        respondedAt: null,
+        now: lateWorker,
+      }),
+    ).toBe(false);
+    expect(
+      shieldsNoShow({
+        ...beforeStart,
+        status: 'WITHDRAWN',
+      }),
+    ).toBe(false);
+    expect(
+      shieldsNoShow({
+        ...afterStart,
+        status: 'DECLINED',
+        respondedAt: new Date('2027-06-14T14:05:00.000Z'),
+      }),
+    ).toBe(true);
   });
 
   const now = new Date('2027-06-14T15:00:00.000Z');
@@ -203,5 +270,39 @@ describe('reschedule request rules', () => {
         now,
       }),
     ).toMatch(/already ended/);
+  });
+
+  it('accepts a later delay after the original end and until the proposed start', () => {
+    const ended = {
+      status: AppointmentStatus.CONFIRMED,
+      checkedIn: false,
+      delayMinutes: 90,
+      endAt: new Date('2027-06-14T15:00:00.000Z'),
+      now: new Date('2027-06-14T15:05:00.000Z'),
+    };
+    expect(acceptanceBlock(ended)).toBeNull();
+    expect(acceptanceBlock({ ...ended, delayMinutes: -30 })).toMatch(
+      /already ended/,
+    );
+    expect(
+      acceptanceBlock({ ...ended, status: AppointmentStatus.CHECKED_IN }),
+    ).toMatch(/checked in/);
+    expect(
+      acceptanceBlock({ ...ended, status: AppointmentStatus.CANCELLED }),
+    ).toMatch(/cancelled/);
+    expect(
+      acceptanceBlock({ ...ended, status: AppointmentStatus.COMPLETED }),
+    ).toMatch(/complete/);
+    expect(
+      acceptanceBlock({ ...ended, status: AppointmentStatus.NO_SHOW }),
+    ).toMatch(/no-show/);
+    expect(
+      acceptanceBlock({ ...ended, status: AppointmentStatus.RESCHEDULED }),
+    ).toMatch(/already rescheduled/);
+    const boundary = new Date('2027-06-14T15:30:00.000Z');
+    expect(proposedStartHasPassed(boundary, boundary)).toBe(true);
+    expect(
+      proposedStartHasPassed(boundary, new Date(boundary.getTime() - 1)),
+    ).toBe(false);
   });
 });

@@ -72,6 +72,13 @@ export function requestExpiry(
   return new Date(Math.min(horizon, proposedStart.getTime()));
 }
 
+/** Acceptance reads this clock so a test can pin the proposed-start boundary. */
+export const clock = {
+  now(): Date {
+    return new Date();
+  },
+};
+
 export function proposedStartHasPassed(
   proposedStart: Date,
   now: Date,
@@ -92,42 +99,65 @@ export function qualifiesForPenaltyWaiver(
 }
 
 /**
- * A later delay shields a no-show while it is pending, and after it closes
- * when it was still open at the original start. An earlier proposal does not.
+ * When the request stopped covering the original visit.
+ * Expiration uses its deadline, not the later time a worker writes the row.
+ * Withdrawal, decline, and supersession use the earlier of that action and
+ * the deadline, so a late action cannot extend a request that already expired.
+ */
+export function effectiveClosureAt(input: {
+  status: string;
+  expiresAt: Date;
+  respondedAt: Date | null;
+}): Date {
+  if (input.status === 'EXPIRED' || input.respondedAt === null) {
+    return input.expiresAt;
+  }
+  return new Date(
+    Math.min(input.expiresAt.getTime(), input.respondedAt.getTime()),
+  );
+}
+
+/**
+ * A later delay shields a no-show only when it was still open at the original
+ * start. The effective closure is the deadline for expiration and the earlier
+ * of the deadline and the action for withdrawal, decline, and supersession.
+ * An earlier proposal does not shield anyone.
  */
 export function shieldsNoShow(input: {
   delayMinutes: number;
   createdAt: Date;
   respondedAt: Date | null;
+  expiresAt: Date;
   status: string;
   originalStartAt: Date;
+  now?: Date;
 }): boolean {
   if (input.delayMinutes <= 0) return false;
-  if (input.status === 'PENDING') return true;
   const start = input.originalStartAt.getTime();
-  const opened = input.createdAt.getTime();
-  const closed = input.respondedAt?.getTime();
-  if (closed === undefined) return opened >= start;
-  return opened >= start || closed >= start;
+  if (input.createdAt.getTime() >= start) return true;
+  const now = input.now?.getTime() ?? Date.now();
+  if (input.status === 'PENDING' && input.expiresAt.getTime() > now) {
+    return true;
+  }
+  return effectiveClosureAt(input).getTime() >= start;
 }
 
 export function shouldReleaseOriginalJobs(input: {
   delayMinutes: number;
+  createdAt: Date;
+  respondedAt: Date | null;
+  expiresAt: Date;
+  status: string;
   originalStartAt: Date;
   now: Date;
 }): boolean {
-  return (
-    input.delayMinutes > 0 &&
-    input.originalStartAt.getTime() <= input.now.getTime()
-  );
+  if (input.originalStartAt.getTime() > input.now.getTime()) return false;
+  return shieldsNoShow(input);
 }
 
-export function changeBlock(input: {
+export function resolutionBlock(input: {
   status: AppointmentStatus;
-  startAt: Date;
-  endAt: Date;
   checkedIn: boolean;
-  now: Date;
 }): string | null {
   if (input.checkedIn || input.status === AppointmentStatus.CHECKED_IN) {
     return 'This appointment is already checked in';
@@ -153,11 +183,44 @@ export function changeBlock(input: {
   if (input.status !== AppointmentStatus.CONFIRMED) {
     return 'This appointment cannot be rescheduled';
   }
+  return null;
+}
+
+export function changeBlock(input: {
+  status: AppointmentStatus;
+  startAt: Date;
+  endAt: Date;
+  checkedIn: boolean;
+  now: Date;
+}): string | null {
+  const resolved = resolutionBlock(input);
+  if (resolved) return resolved;
   if (input.endAt.getTime() <= input.now.getTime()) {
     return 'This appointment has already ended';
   }
   if (input.startAt.getTime() <= input.now.getTime()) {
     return null;
+  }
+  return null;
+}
+
+/**
+ * A confirmed appointment with a later technician delay stays acceptable
+ * until the proposed start, including after the original end. Completion,
+ * cancellation, check-in, and every other resolution still reject it.
+ */
+export function acceptanceBlock(input: {
+  status: AppointmentStatus;
+  checkedIn: boolean;
+  delayMinutes: number;
+  endAt: Date;
+  now: Date;
+}): string | null {
+  const resolved = resolutionBlock(input);
+  if (resolved) return resolved;
+  if (input.delayMinutes > 0) return null;
+  if (input.endAt.getTime() <= input.now.getTime()) {
+    return 'This appointment has already ended';
   }
   return null;
 }

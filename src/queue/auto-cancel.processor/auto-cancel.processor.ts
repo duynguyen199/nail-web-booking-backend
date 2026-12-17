@@ -28,7 +28,14 @@ export class AutoCancelProcessor extends WorkerHost {
     );
     const now = new Date();
     for (const row of expired) {
-      if (shouldReleaseOriginalJobs({ ...row, now })) {
+      if (
+        shouldReleaseOriginalJobs({
+          ...row,
+          status: 'EXPIRED',
+          respondedAt: now,
+          now,
+        })
+      ) {
         await this.jobs.cancelAppointmentJobs(
           row.appointmentId,
           row.originalStartAt,
