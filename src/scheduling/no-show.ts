@@ -1,8 +1,5 @@
-import {
-  AppointmentStatus,
-  Prisma,
-  RescheduleRequestStatus,
-} from 'generated/prisma';
+import { AppointmentStatus, Prisma } from 'generated/prisma';
+import { shieldsNoShow } from 'src/reschedule/request-rules';
 import { PrismaService } from 'src/prisma/prisma.service';
 
 const BLOCKING: AppointmentStatus[] = [
@@ -38,15 +35,17 @@ export async function claimNoShow(
   ) {
     return { changed: false, clientId: appointment.clientId };
   }
-  const acknowledgedDelay = await db.appointmentRescheduleRequest.findFirst({
-    where: {
-      appointmentId,
-      status: RescheduleRequestStatus.PENDING,
-      expiresAt: { gt: new Date() },
+  const requests = await db.appointmentRescheduleRequest.findMany({
+    where: { appointmentId },
+    select: {
+      delayMinutes: true,
+      createdAt: true,
+      respondedAt: true,
+      status: true,
+      originalStartAt: true,
     },
-    select: { id: true },
   });
-  if (acknowledgedDelay) {
+  if (requests.some((request) => shieldsNoShow(request))) {
     return { changed: false, clientId: appointment.clientId };
   }
   const updated = await db.appointment.updateMany({

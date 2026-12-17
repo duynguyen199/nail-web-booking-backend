@@ -216,15 +216,18 @@ export class AppointmentService {
       );
     }
     const appointment = await this.prismaService.$transaction(async (tx) => {
-      const updated = await tx.appointment.update({
-        where: { id },
+      const updated = await tx.appointment.updateMany({
+        where: { id, status: existing.status },
         data: {
           status: AppointmentStatus.CANCELLED,
           ...(reason === undefined ? {} : { reason }),
         },
       });
+      if (updated.count !== 1) {
+        throw new ConflictException('This appointment was already updated');
+      }
       await this.supersedePending(tx, id);
-      return updated;
+      return tx.appointment.findUniqueOrThrow({ where: { id } });
     });
     await this.jobs.cancelAppointmentJobs(existing.id, existing.startAt);
     await this.notify(

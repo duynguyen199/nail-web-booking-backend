@@ -65,19 +65,61 @@ export function windowsConflict(
 
 export function requestExpiry(
   now: Date,
-  originalEnd: Date,
+  proposedStart: Date,
   requestHours: number,
 ): Date {
   const horizon = now.getTime() + requestHours * 3_600_000;
-  const cap = Math.max(originalEnd.getTime(), now.getTime());
-  return new Date(Math.min(horizon, cap));
+  return new Date(Math.min(horizon, proposedStart.getTime()));
 }
 
+export function proposedStartHasPassed(
+  proposedStart: Date,
+  now: Date,
+): boolean {
+  return proposedStart.getTime() <= now.getTime();
+}
+
+/**
+ * A later proposal of at least `waiverMinutes` lets the client cancel inside
+ * the notice window. An earlier proposal does not: the technician is offering
+ * to start sooner, not asking the client to wait.
+ */
 export function qualifiesForPenaltyWaiver(
   delayMinutes: number,
   waiverMinutes: number,
 ): boolean {
-  return Math.abs(delayMinutes) >= waiverMinutes;
+  return delayMinutes >= waiverMinutes;
+}
+
+/**
+ * A later delay shields a no-show while it is pending, and after it closes
+ * when it was still open at the original start. An earlier proposal does not.
+ */
+export function shieldsNoShow(input: {
+  delayMinutes: number;
+  createdAt: Date;
+  respondedAt: Date | null;
+  status: string;
+  originalStartAt: Date;
+}): boolean {
+  if (input.delayMinutes <= 0) return false;
+  if (input.status === 'PENDING') return true;
+  const start = input.originalStartAt.getTime();
+  const opened = input.createdAt.getTime();
+  const closed = input.respondedAt?.getTime();
+  if (closed === undefined) return opened >= start;
+  return opened >= start || closed >= start;
+}
+
+export function shouldReleaseOriginalJobs(input: {
+  delayMinutes: number;
+  originalStartAt: Date;
+  now: Date;
+}): boolean {
+  return (
+    input.delayMinutes > 0 &&
+    input.originalStartAt.getTime() <= input.now.getTime()
+  );
 }
 
 export function changeBlock(input: {

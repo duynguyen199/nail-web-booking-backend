@@ -194,6 +194,80 @@ describe('technician delay approval (e2e)', () => {
     expect(successor.durationMinutes).toBe(60);
     expect(successor.serviceName).toBe('E2E gel');
   });
+
+  it('rejects a proposed start that is already in the past', async () => {
+    const jwt = app.get(JwtService);
+    const clientToken = jwt.sign({
+      sub: CLIENT_ID,
+      username: 'e2e_reschedule_client',
+      role: 'CLIENT',
+    });
+    const techToken = jwt.sign({
+      sub: TECH_ID,
+      username: 'e2e_reschedule_tech',
+      role: 'NAIL_TECH',
+    });
+    const http = server();
+    const booked = await request(http)
+      .post('/appointment')
+      .set('Authorization', `Bearer ${clientToken}`)
+      .send({
+        clientId: CLIENT_ID,
+        techId: TECH_ID,
+        serviceId: SERVICE_ID,
+        startAt: '2027-08-04T14:00:00.000Z',
+      })
+      .expect(201);
+    const appointmentId = textAt(recordBody(booked.body), 'id');
+    await request(http)
+      .patch(`/appointment/${appointmentId}/confirm`)
+      .set('Authorization', `Bearer ${techToken}`)
+      .expect(200);
+    const created = await request(http)
+      .post('/appointment-reschedule')
+      .set('Authorization', `Bearer ${techToken}`)
+      .send({
+        delayMinutes: 15,
+        appointmentIds: [appointmentId],
+        reason: 'Fifteen minutes later',
+      })
+      .expect(201);
+    const requestId = textAt(rowsBody(created.body)[0], 'id');
+    const now = Date.now();
+    await app.get(PrismaService).appointmentRescheduleRequest.update({
+      where: { id: requestId },
+      data: {
+        proposedStartAt: new Date(now - 60_000),
+        proposedEndAt: new Date(now + 59 * 60_000),
+        expiresAt: new Date(now + 2 * 60 * 60_000),
+      },
+    });
+    await app.get(PrismaService).appointment.update({
+      where: { id: appointmentId },
+      data: {
+        startAt: new Date(now - 16 * 60_000),
+        endAt: new Date(now + 44 * 60_000),
+      },
+    });
+    await request(http)
+      .post(`/appointment-reschedule/${requestId}/accept`)
+      .set('Authorization', `Bearer ${clientToken}`)
+      .expect(409);
+    const prisma = app.get(PrismaService);
+    const row = await prisma.appointmentRescheduleRequest.findUniqueOrThrow({
+      where: { id: requestId },
+    });
+    const original = await prisma.appointment.findUniqueOrThrow({
+      where: { id: appointmentId },
+    });
+    expect(row.status).toBe('EXPIRED');
+    expect(original.status).toBe('CONFIRMED');
+    expect(
+      await prisma.appointment.count({
+        where: { rescheduledFromId: appointmentId },
+      }),
+    ).toBe(0);
+  });
 });
 
 function recordBody(body: unknown): Record<string, unknown> {

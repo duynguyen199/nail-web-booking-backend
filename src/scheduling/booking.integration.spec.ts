@@ -534,6 +534,7 @@ describe('booking reliability', () => {
     const processor = new AutoCancelProcessor(
       prisma,
       app.get(NotificationService),
+      app.get(JobDispatch),
     );
     await processor.process(job(checked.id, checked.startAt.toISOString()));
     await processor.process(job(missed.id, missed.startAt.toISOString()));

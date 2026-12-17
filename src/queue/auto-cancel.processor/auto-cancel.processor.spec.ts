@@ -1,6 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { NotificationService } from 'src/notification/notification.service';
 import { PrismaService } from 'src/prisma/prisma.service';
+import { JobDispatch } from 'src/queue/job-dispatch';
 import { AutoCancelProcessor } from './auto-cancel.processor';
 
 describe('AutoCancelProcessor', () => {
@@ -14,6 +15,10 @@ describe('AutoCancelProcessor', () => {
         {
           provide: NotificationService,
           useValue: { createNotification: jest.fn() },
+        },
+        {
+          provide: JobDispatch,
+          useValue: { cancelAppointmentJobs: jest.fn() },
         },
       ],
     }).compile();

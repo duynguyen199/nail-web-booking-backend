@@ -32,9 +32,11 @@ import {
   assertDelayMinutes,
   changeBlock,
   delayBetween,
+  proposedStartHasPassed,
   requestExpiry,
   sameWindow,
   shiftByMinutes,
+  shouldReleaseOriginalJobs,
   windowsConflict,
 } from './request-rules';
 
@@ -278,11 +280,11 @@ export class RescheduleService {
           if (conflict) throw new ConflictException(conflict);
           const expiresAt = requestExpiry(
             now,
-            fresh.endAt,
+            draft.proposedStartAt,
             readSchedulingPolicy().rescheduleRequestHours,
           );
           if (expiresAt.getTime() <= now.getTime()) {
-            throw new BadRequestException('This appointment has already ended');
+            throw new BadRequestException('The proposed time is in the past');
           }
           saved.push(
             await tx.appointmentRescheduleRequest.create({
@@ -382,11 +384,12 @@ export class RescheduleService {
         throw new ConflictException('This request is no longer pending');
       }
       const now = new Date();
+      if (proposedStartHasPassed(request.proposedStartAt, now)) {
+        await this.closePending(tx, id, RescheduleRequestStatus.EXPIRED, now);
+        return { kind: 'stale' as const, request };
+      }
       if (request.expiresAt.getTime() <= now.getTime()) {
-        await tx.appointmentRescheduleRequest.update({
-          where: { id },
-          data: { status: RescheduleRequestStatus.EXPIRED, respondedAt: now },
-        });
+        await this.closePending(tx, id, RescheduleRequestStatus.EXPIRED, now);
         return { kind: 'expired' as const, request };
       }
       const appointment = await tx.appointment.findUnique({
@@ -402,13 +405,12 @@ export class RescheduleService {
         now,
       });
       if (block) {
-        await tx.appointmentRescheduleRequest.update({
-          where: { id },
-          data: {
-            status: RescheduleRequestStatus.SUPERSEDED,
-            respondedAt: now,
-          },
-        });
+        await this.closePending(
+          tx,
+          id,
+          RescheduleRequestStatus.SUPERSEDED,
+          now,
+        );
         return { kind: 'ineligible' as const, request, reason: block };
       }
       try {
@@ -424,18 +426,14 @@ export class RescheduleService {
           error instanceof Error
             ? error.message
             : 'That time is no longer available';
+        await this.closePending(
+          tx,
+          id,
+          RescheduleRequestStatus.SUPERSEDED,
+          now,
+        );
         return { kind: 'unavailable' as const, request, message };
       }
-      const conflict = await this.pendingConflict(
-        tx,
-        appointment.techId,
-        appointment.id,
-        request.proposedStartAt,
-        request.proposedEndAt,
-        appointment.bufferMinutes,
-      );
-      if (conflict)
-        return { kind: 'unavailable' as const, request, message: conflict };
       const moved = await tx.appointment.updateMany({
         where: { id: appointment.id, status: AppointmentStatus.CONFIRMED },
         data: { status: AppointmentStatus.RESCHEDULED },
@@ -472,6 +470,15 @@ export class RescheduleService {
           data: { appointmentId: created.id },
         });
       }
+      const released = await this.releaseConflictingProposals(
+        tx,
+        appointment.techId,
+        request.id,
+        request.proposedStartAt,
+        request.proposedEndAt,
+        appointment.bufferMinutes,
+        now,
+      );
       const accepted = await tx.appointmentRescheduleRequest.updateMany({
         where: { id, status: RescheduleRequestStatus.PENDING },
         data: { status: RescheduleRequestStatus.ACCEPTED, respondedAt: now },
@@ -484,6 +491,7 @@ export class RescheduleService {
         request,
         created,
         imageIds: images.map((image) => image.id),
+        released,
       };
     });
 
@@ -519,20 +527,33 @@ export class RescheduleService {
         'reschedule.accepted',
         outcome.request,
       );
+      for (const released of outcome.released) {
+        await this.notifyBoth(
+          released,
+          NotificationType.APPOINTMENT_RESCHEDULE_UNAVAILABLE,
+          'Proposed time is no longer available',
+          'Another accepted visit now uses that time. The original appointment is unchanged.',
+        );
+      }
       return this.prisma.appointmentRescheduleRequest.findUniqueOrThrow({
         where: { id: outcome.request.id },
         select: requestSelect,
       });
     }
-    if (outcome.kind === 'expired') {
+    if (outcome.kind === 'stale' || outcome.kind === 'expired') {
+      await this.releaseOriginalJobs(outcome.request);
       await this.notifyBoth(
         outcome.request,
         NotificationType.APPOINTMENT_RESCHEDULE_EXPIRED,
         'Reschedule request expired',
-        'The original appointment is unchanged.',
+        outcome.kind === 'stale'
+          ? 'The proposed time has already passed. The original appointment is unchanged.'
+          : 'The original appointment is unchanged.',
       );
       throw new ConflictException(
-        'This request has expired. The original appointment is unchanged',
+        outcome.kind === 'stale'
+          ? 'The proposed time has already passed. The original appointment is unchanged'
+          : 'This request has expired. The original appointment is unchanged',
       );
     }
     if (outcome.kind === 'ineligible') {
@@ -544,11 +565,12 @@ export class RescheduleService {
       );
       throw new ConflictException(outcome.reason);
     }
+    await this.releaseOriginalJobs(outcome.request);
     await this.notifyBoth(
       outcome.request,
       NotificationType.APPOINTMENT_RESCHEDULE_UNAVAILABLE,
       'Proposed time is no longer available',
-      'The original appointment is unchanged.',
+      'The original appointment is unchanged. A new time can be proposed.',
     );
     await stageExternalNotice(
       this.prisma,
@@ -574,6 +596,7 @@ export class RescheduleService {
     if (updated.count !== 1) {
       throw new ConflictException('This request is no longer pending');
     }
+    await this.releaseOriginalJobs(request);
     await this.audit(actor, 'RESCHEDULE_DECLINED', id, request.technicianId, {
       appointmentId: request.appointmentId,
     });
@@ -609,6 +632,7 @@ export class RescheduleService {
     if (updated.count !== 1) {
       throw new ConflictException('This request is no longer pending');
     }
+    await this.releaseOriginalJobs(request);
     await this.audit(actor, 'RESCHEDULE_WITHDRAWN', id, request.clientId, {
       appointmentId: request.appointmentId,
     });
@@ -856,8 +880,103 @@ export class RescheduleService {
     }
   }
 
+  private async releaseConflictingProposals(
+    tx: Prisma.TransactionClient,
+    technicianId: string,
+    requestId: string,
+    start: Date,
+    end: Date,
+    bufferMinutes: number,
+    now: Date,
+  ): Promise<
+    {
+      id: string;
+      appointmentId: string;
+      clientId: string;
+      technicianId: string;
+    }[]
+  > {
+    const pending = await tx.appointmentRescheduleRequest.findMany({
+      where: {
+        technicianId,
+        status: RescheduleRequestStatus.PENDING,
+        id: { not: requestId },
+      },
+      include: { appointment: { select: { bufferMinutes: true } } },
+    });
+    const released: {
+      id: string;
+      appointmentId: string;
+      clientId: string;
+      technicianId: string;
+    }[] = [];
+    for (const row of pending) {
+      if (
+        !windowsConflict(
+          { start, end, bufferMinutes },
+          {
+            start: row.proposedStartAt,
+            end: row.proposedEndAt,
+            bufferMinutes: row.appointment.bufferMinutes,
+          },
+        )
+      ) {
+        continue;
+      }
+      const closed = await tx.appointmentRescheduleRequest.updateMany({
+        where: { id: row.id, status: RescheduleRequestStatus.PENDING },
+        data: {
+          status: RescheduleRequestStatus.SUPERSEDED,
+          respondedAt: now,
+        },
+      });
+      if (closed.count === 1) {
+        released.push({
+          id: row.id,
+          appointmentId: row.appointmentId,
+          clientId: row.clientId,
+          technicianId: row.technicianId,
+        });
+      }
+    }
+    return released;
+  }
+
+  private async closePending(
+    tx: Prisma.TransactionClient,
+    id: string,
+    status: RescheduleRequestStatus,
+    now: Date,
+  ): Promise<void> {
+    const closed = await tx.appointmentRescheduleRequest.updateMany({
+      where: { id, status: RescheduleRequestStatus.PENDING },
+      data: { status, respondedAt: now },
+    });
+    if (closed.count !== 1) {
+      throw new ConflictException('This request is no longer pending');
+    }
+  }
+
+  private async releaseOriginalJobs(request: {
+    appointmentId: string;
+    delayMinutes: number;
+    originalStartAt: Date;
+  }): Promise<void> {
+    if (!shouldReleaseOriginalJobs({ ...request, now: new Date() })) return;
+    await this.jobs.cancelAppointmentJobs(
+      request.appointmentId,
+      request.originalStartAt,
+    );
+  }
+
   private async sweep(): Promise<void> {
-    await publishExpiredRequests(this.prisma, this.notifications);
+    const expired = await publishExpiredRequests(
+      this.prisma,
+      this.notifications,
+    );
+    for (const row of expired) {
+      await this.releaseOriginalJobs(row);
+    }
   }
 
   private async notifyBoth(

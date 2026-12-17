@@ -123,9 +123,9 @@ Roles are `CLIENT`, `NAIL_TECH`, and `ADMIN`. A technician is bookable only when
 
 The saved appointment includes `serviceName`, `price`, `durationMinutes`, `currency`, `bufferMinutes`, `technicianServiceId`, and `portfolioImageId`. Those fields stay when the offering price changes. Use them instead of the live catalog service.
 
-Lifecycle: `PATCH /appointment/:id/confirm`, `PATCH /appointment/:id/deny` with `{ "reason" }`, `POST /appointment/:id/cancel` with optional `{ "reason" }`, `POST /appointment/:id/reschedule` with `{ "startAt" }`, `POST /appointment/:id/checkin`, `PATCH /appointment/:id/complete`. Status values are `PENDING`, `CONFIRMED`, `DENIED`, `CANCELLED`, `RESCHEDULED`, `CHECKED_IN`, `COMPLETED`, and `NO_SHOW`. `DENIED` is the declined state. A client can cancel or reschedule a confirmed appointment only when it starts at least the configured notice hours later. A pending technician delay of at least `DELAY_WAIVER_MINUTES` (default 10) lets the client cancel inside that window. Check-in is allowed from `CHECKIN_EARLY_MINUTES` before the start until the late threshold after it. A second check-in returns 409.
+Lifecycle: `PATCH /appointment/:id/confirm`, `PATCH /appointment/:id/deny` with `{ "reason" }`, `POST /appointment/:id/cancel` with optional `{ "reason" }`, `POST /appointment/:id/reschedule` with `{ "startAt" }`, `POST /appointment/:id/checkin`, `PATCH /appointment/:id/complete`. Status values are `PENDING`, `CONFIRMED`, `DENIED`, `CANCELLED`, `RESCHEDULED`, `CHECKED_IN`, `COMPLETED`, and `NO_SHOW`. `DENIED` is the declined state. A client can cancel or reschedule a confirmed appointment only when it starts at least the configured notice hours later. A pending request that moves the visit later by at least `DELAY_WAIVER_MINUTES` (default 10) lets the client cancel inside that window. An earlier proposed time does not waive the notice. Check-in is allowed from `CHECKIN_EARLY_MINUTES` before the start until the late threshold after it. A second check-in returns 409.
 
-A technician does not move a confirmed appointment with `POST /appointment/:id/reschedule`. That call returns 400. The technician sends a request under `/appointment-reschedule`, and the original time stays reserved until the client accepts. Accepting creates a new `CONFIRMED` appointment with the same service name, price, duration, currency, buffer, and design. Declining, withdrawing, or expiring leaves the original appointment unchanged. A client who wants a different time still uses `POST /appointment/:id/reschedule`, which supersedes the pending request. An unexpired pending request also stops the automatic no-show job.
+A technician does not move a confirmed appointment with `POST /appointment/:id/reschedule`. That call returns 400. The technician sends a request under `/appointment-reschedule`, and the original time stays reserved until the client accepts. Accepting creates a new `CONFIRMED` appointment with the same service name, price, duration, currency, buffer, and design. Declining, withdrawing, or expiring leaves the original appointment unchanged. A request expires at the earlier of the response window and the proposed start, so it cannot be accepted once that start has arrived. Accepting at or after `proposedStartAt` returns 409, marks the request `EXPIRED`, and leaves the original appointment in place. If the proposed time was taken, the request becomes `SUPERSEDED`, the original appointment stays, and the technician can send a replacement. A client who wants a different time still uses `POST /appointment/:id/reschedule`, which supersedes the pending request. A later delay that is still pending, or that was still open at the original start, is not treated as a no-show. Expiring, withdrawing, or declining that delay after the original start does not mark a no-show either. An earlier proposal does not prevent a no-show. Accepting cancels the old reminder and no-show jobs and schedules them for the new visit.
 
 ## Reported designs and audit names
 
@@ -542,7 +542,7 @@ Responses:
 
 ### POST /appointment/{id}/cancel
 
-Cancel a pending or confirmed appointment. A client must cancel a confirmed appointment before the notice window, unless a pending technician delay is at least `DELAY_WAIVER_MINUTES`. That cancellation does not add a penalty and does not mark a no-show.
+Cancel a pending or confirmed appointment. A client must cancel a confirmed appointment before the notice window, unless a pending request moves the visit later by at least `DELAY_WAIVER_MINUTES`. Moving the visit earlier does not waive that notice. A qualifying cancellation does not add a penalty and does not mark a no-show.
 
 Authentication: Bearer access token.
 Tag: Appointment.
@@ -738,7 +738,7 @@ Request (application/json):
 
 Responses:
 
-- 201: Separate pending requests. Each keeps `originalStartAt`, `originalEndAt`, `proposedStartAt`, `proposedEndAt`, `delayMinutes`, `expiresAt`, and status `PENDING`
+- 201: Separate pending requests. Each keeps `originalStartAt`, `originalEndAt`, `proposedStartAt`, `proposedEndAt`, `delayMinutes`, `expiresAt`, and status `PENDING`. `expiresAt` is the earlier of the request horizon and `proposedStartAt`
 - 400: The appointment cannot be moved, or the proposed time is outside working hours or on a closure
 - 403: The signed-in user is not the assigned technician
 - 409: The proposed time conflicts with another booking or another pending request
@@ -760,7 +760,7 @@ Responses:
 
 ### POST /appointment-reschedule/{id}/accept
 
-Accept the proposed time. Availability, working hours, closures, other appointments, and other pending proposals are checked again inside the same transaction. The original row becomes `RESCHEDULED`. The new row is `CONFIRMED` and keeps the service name, price, duration, currency, buffer, and reference photos. A second accept returns 409. If the proposed time was taken, the original appointment stays in place, both people are notified with `APPOINTMENT_RESCHEDULE_UNAVAILABLE`, and the request stays `PENDING`.
+Accept the proposed time. The proposed start must be strictly after the current time. That check, plus working hours, closures, other appointments, and cleaning buffers, runs inside the same transaction. The original row becomes `RESCHEDULED`. The new row is `CONFIRMED` and keeps the service name, price, duration, currency, buffer, and reference photos. A second accept returns 409. If `proposedStartAt` is already now or in the past, the request becomes `EXPIRED`, both people are notified, and the original appointment stays. If the proposed time was taken, the request becomes `SUPERSEDED`, both people are notified with `APPOINTMENT_RESCHEDULE_UNAVAILABLE`, the original appointment stays, and the technician can send another request.
 
 Authentication: Bearer access token. Role: `CLIENT`, and only the appointment's client.
 Tag: Appointment reschedule.

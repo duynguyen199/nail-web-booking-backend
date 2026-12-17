@@ -13,6 +13,8 @@ export type ExpiredRequest = {
   appointmentId: string;
   technicianId: string;
   clientId: string;
+  delayMinutes: number;
+  originalStartAt: Date;
 };
 
 const EXTERNAL_CHANNELS = ['email', 'sms', 'push'] as const;
@@ -31,6 +33,8 @@ export async function claimExpiredRequests(
       appointmentId: true,
       technicianId: true,
       clientId: true,
+      delayMinutes: true,
+      originalStartAt: true,
     },
     take: 100,
     orderBy: { expiresAt: 'asc' },
@@ -92,7 +96,7 @@ export async function publishExpiredRequests(
   db: PrismaService,
   notifications: NotificationService,
   now = new Date(),
-): Promise<number> {
+): Promise<ExpiredRequest[]> {
   const expired = await claimExpiredRequests(db, now);
   for (const row of expired) {
     await db.adminAuditLog.create({
@@ -128,7 +132,7 @@ export async function publishExpiredRequests(
     );
     await stageExternalNotice(db, 'reschedule.expired', row);
   }
-  return expired.length;
+  return expired;
 }
 
 export async function hasAcknowledgedDelay(
