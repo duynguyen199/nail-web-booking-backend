@@ -67,7 +67,7 @@ if (failures.length > 0) {
   process.exit(1);
 }
 
-function auditSummary(args) {
+function auditData(args) {
   let raw = '';
   try {
     raw = execFileSync('pnpm', ['audit', '--json', ...args], {
@@ -78,7 +78,10 @@ function auditSummary(args) {
     raw = error.stdout?.toString() ?? '';
     if (!raw.includes('{')) throw error;
   }
-  const data = JSON.parse(raw.slice(raw.indexOf('{')));
+  return JSON.parse(raw.slice(raw.indexOf('{')));
+}
+
+function countsOf(data) {
   const counts = { critical: 0, high: 0, moderate: 0, low: 0 };
   for (const advisory of Object.values(data.advisories ?? {})) {
     counts[advisory.severity] = (counts[advisory.severity] ?? 0) + 1;
@@ -86,11 +89,55 @@ function auditSummary(args) {
   return counts;
 }
 
-const all = auditSummary([]);
-const production = auditSummary(['--prod']);
+const exceptionDoc = readFileSync(
+  'docs/production-audit-exceptions.md',
+  'utf8',
+);
+const exceptionMatch = exceptionDoc.match(/```json\n([\s\S]*?)\n```/);
+if (!exceptionMatch) {
+  console.error('Production audit exceptions are missing a JSON block');
+  process.exit(1);
+}
+const allowedHigh = new Set(
+  JSON.parse(exceptionMatch[1]).exceptions.map((item) => item.module),
+);
+
+const productionData = auditData(['--prod']);
+const allData = auditData([]);
+const production = countsOf(productionData);
+const all = countsOf(allData);
 console.log(
   `Audit advisories: production critical ${production.critical}, high ${production.high}, moderate ${production.moderate}, low ${production.low}`,
 );
 console.log(
   `Audit advisories: all dependencies critical ${all.critical}, high ${all.high}, moderate ${all.moderate}, low ${all.low}`,
 );
+
+const highModules = new Set();
+for (const advisory of Object.values(productionData.advisories ?? {})) {
+  if (advisory.severity === 'critical') {
+    failures.push(
+      `Production critical advisory remains: ${advisory.module_name}`,
+    );
+  }
+  if (advisory.severity === 'high') highModules.add(advisory.module_name);
+}
+for (const moduleName of highModules) {
+  if (!allowedHigh.has(moduleName)) {
+    failures.push(
+      `Production high advisory is not an approved exception: ${moduleName}`,
+    );
+  }
+}
+for (const moduleName of allowedHigh) {
+  if (!highModules.has(moduleName)) {
+    failures.push(
+      `Approved exception is stale and should be removed: ${moduleName}`,
+    );
+  }
+}
+
+if (failures.length > 0) {
+  for (const failure of failures) console.error(failure);
+  process.exit(1);
+}

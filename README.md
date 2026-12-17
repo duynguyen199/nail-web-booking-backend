@@ -5,7 +5,7 @@ NestJS API for nail-salon accounts, technician profiles, private inspiration pho
 ## Requirements
 
 - Node.js 22
-- pnpm 10
+- pnpm 10.34.10 (`package.json` pins this version; pnpm 11 cannot install the frozen lockfile)
 - PostgreSQL 16 with permission to create the `btree_gist` extension
 - Redis 7
 
@@ -17,7 +17,9 @@ pnpm install --frozen-lockfile
 
 `pnpm-lock.yaml` is the only lockfile. Do not add `package-lock.json`, `yarn.lock`, or a second pnpm lockfile. The Prisma client is generated into `generated/prisma` and is not committed. Production output is `dist`. The old `dist 2` compile is not used.
 
-`package.json` overrides keep `cross-spawn` at 7.1.1, `fast-xml-parser` 5.x at 5.12.1, `handlebars` at 4.7.10, and `proxy-addr` at 2.0.8. `s3rver` still depends on `fast-xml-parser` 3.x because its XML API is not compatible with the patched 5.x release. `node scripts/check-dependency-patches.mjs` fails if those patched versions regress.
+`package.json` overrides keep patched releases of `cross-spawn`, `fast-xml-parser` 5.x, `handlebars`, `proxy-addr`, `axios`, `body-parser`, `effect`, `form-data`, `js-yaml` 4.x, and `jws` 3.x. `s3rver` still depends on `fast-xml-parser` 3.x because its XML API is not compatible with the patched 5.x release. PostgreSQL is accessed through Prisma. TypeORM and `mysql2` are not used.
+
+`node scripts/check-dependency-patches.mjs` fails if a patched version regresses, or if production audit reports a critical finding or a high finding that is not listed in `docs/production-audit-exceptions.md`.
 
 ## Configuration
 
