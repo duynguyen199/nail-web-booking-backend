@@ -123,7 +123,36 @@ Roles are `CLIENT`, `NAIL_TECH`, and `ADMIN`. A technician is bookable only when
 
 The saved appointment includes `serviceName`, `price`, `durationMinutes`, `currency`, `bufferMinutes`, `technicianServiceId`, and `portfolioImageId`. Those fields stay when the offering price changes. Use them instead of the live catalog service.
 
-Lifecycle: `PATCH /appointment/:id/confirm`, `PATCH /appointment/:id/deny` with `{ "reason" }`, `POST /appointment/:id/cancel` with optional `{ "reason" }`, `POST /appointment/:id/reschedule` with `{ "startAt" }`, `POST /appointment/:id/checkin`, `PATCH /appointment/:id/complete`. Status values are `PENDING`, `CONFIRMED`, `DENIED`, `CANCELLED`, `RESCHEDULED`, `CHECKED_IN`, `COMPLETED`, and `NO_SHOW`. `DENIED` is the declined state. A client can cancel or reschedule a confirmed appointment only when it starts at least the configured notice hours later. Check-in is allowed from `CHECKIN_EARLY_MINUTES` before the start until the late threshold after it. A second check-in returns 409.
+Lifecycle: `PATCH /appointment/:id/confirm`, `PATCH /appointment/:id/deny` with `{ "reason" }`, `POST /appointment/:id/cancel` with optional `{ "reason" }`, `POST /appointment/:id/reschedule` with `{ "startAt" }`, `POST /appointment/:id/checkin`, `PATCH /appointment/:id/complete`. Status values are `PENDING`, `CONFIRMED`, `DENIED`, `CANCELLED`, `RESCHEDULED`, `CHECKED_IN`, `COMPLETED`, and `NO_SHOW`. `DENIED` is the declined state. A client can cancel or reschedule a confirmed appointment only when it starts at least the configured notice hours later. A pending or accepted technician delay request waives that cancellation notice. A technician cannot move a confirmed appointment with `POST /appointment/:id/reschedule`; the client has to accept a reschedule request first. Check-in is allowed from `CHECKIN_EARLY_MINUTES` before the start until the late threshold after it. A second check-in returns 409. A confirmed visit is not marked `NO_SHOW` while a technician delay request is still `PENDING`.
+
+## Technician delay requests
+
+A technician proposes a new time. The confirmed appointment stays reserved until the client accepts. Accepting updates that same appointment, so the booked service, price, duration, reference photos, and id stay in place. The previous start and end are kept on the request and in the audit log.
+
+`GET /appointment/reschedule-requests/preview?delayMinutes=30` lists the technician's future confirmed visits and whether each delayed time is open. Preset delays are 10, 15, 30, 45, and 60 minutes. Any other non-zero whole number of minutes is a custom delay.
+
+`POST /appointment/reschedule-requests` body:
+
+```json
+{
+  "appointmentId": "appointment-id",
+  "appointmentIds": ["appointment-id"],
+  "delayMinutes": 30,
+  "proposedStartAt": "2026-12-22T15:00:00.000Z",
+  "reason": "The previous appointment is running long.",
+  "personalizedMessage": "I can still do the same design at the new time."
+}
+```
+
+Send `appointmentId` or `appointmentIds`. Use `delayMinutes` for one or more clients. `proposedStartAt` is another open time for a single appointment. The response is one pending request per visit. A second pending request for the same visit returns 409. Proposed times that overlap each other, another pending proposal, working hours, a holiday, or a cleaning buffer are rejected and no request is saved.
+
+Request statuses are `PENDING`, `ACCEPTED`, `DECLINED`, `EXPIRED`, `WITHDRAWN`, and `SUPERSEDED`.
+
+`POST /appointment/reschedule-requests/:id/accept` and `POST /appointment/reschedule-requests/:id/decline` are the appointment's client only. Accept rechecks the time inside a lock. If that time was booked in the meantime, the original appointment stays and both people are notified. A repeated accept returns 409. `POST /appointment/reschedule-requests/:id/withdraw` is the assigned technician. Withdrawal tells the client and leaves the visit where it is.
+
+A request expires at the original start, or after `RESCHEDULE_REQUEST_HOURS` (default 24), whichever is sooner. Expiry does not move the visit. Checked-in, cancelled, completed, no-show, and already-started visits cannot be proposed.
+
+`GET /appointment/reschedule-requests` returns the signed-in client's or technician's requests. Each saved notification is also emitted on Socket.IO as `notification:<userId>`. Email, SMS, and push are written to the notification outbox with queue `external-delivery` and are not sent.
 
 ## Reported designs and audit names
 
@@ -649,7 +678,7 @@ Responses:
 
 ### POST /appointment/{id}/reschedule
 
-Move an appointment. The previous row becomes RESCHEDULED and a new pending appointment keeps the original price and duration.
+Move an appointment when the client chooses a new time. A technician cannot move a confirmed appointment here; the client must accept a reschedule request. The previous row becomes RESCHEDULED and a new pending appointment keeps the original price and duration.
 
 Authentication: Bearer access token.
 Tag: Appointment.

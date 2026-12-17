@@ -204,12 +204,15 @@ export class AppointmentService {
     const existing = await this.requireAppointment(id);
     this.assertOwner(actor, existing);
     this.assertTransition(existing.status, AppointmentStatus.CANCELLED);
-    this.assertNotice(
-      actor,
-      existing,
-      readSchedulingPolicy().cancellationNoticeHours,
-      'cancelled',
-    );
+    const waived = await this.delayWaivesNotice(existing.id);
+    if (!waived) {
+      this.assertNotice(
+        actor,
+        existing,
+        readSchedulingPolicy().cancellationNoticeHours,
+        'cancelled',
+      );
+    }
     const appointment = await this.prismaService.appointment.update({
       where: { id },
       data: {
@@ -234,6 +237,14 @@ export class AppointmentService {
   ): Promise<Appointment> {
     const existing = await this.requireAppointment(id);
     this.assertOwner(actor, existing);
+    if (
+      actor.role === 'NAIL_TECH' &&
+      existing.status === AppointmentStatus.CONFIRMED
+    ) {
+      throw new BadRequestException(
+        'A confirmed appointment stays in place until the client accepts a new time',
+      );
+    }
     this.assertTransition(existing.status, AppointmentStatus.RESCHEDULED);
     this.assertNotice(
       actor,
@@ -265,6 +276,13 @@ export class AppointmentService {
         if (moved.count !== 1) {
           throw new ConflictException('This appointment was already updated');
         }
+        await tx.appointmentRescheduleRequest.updateMany({
+          where: {
+            appointmentId: existing.id,
+            status: 'PENDING',
+          },
+          data: { status: 'SUPERSEDED', respondedAt: new Date() },
+        });
         await this.schedule.assertBookable(tx, {
           techUserId: existing.techId,
           start,
@@ -461,6 +479,18 @@ export class AppointmentService {
         `Confirmed appointments must be ${verb} at least ${hours} hours before they start`,
       );
     }
+  }
+
+  private async delayWaivesNotice(appointmentId: string): Promise<boolean> {
+    const request =
+      await this.prismaService.appointmentRescheduleRequest.findFirst({
+        where: {
+          appointmentId,
+          status: { in: ['PENDING', 'ACCEPTED'] },
+        },
+        select: { id: true },
+      });
+    return request !== null;
   }
 
   private async rescheduleCount(appointmentId: string): Promise<number> {

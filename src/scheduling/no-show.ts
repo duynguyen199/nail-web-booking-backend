@@ -34,6 +34,11 @@ export async function claimNoShow(
   ) {
     return { changed: false, clientId: appointment.clientId };
   }
+  const delay = await db.appointmentRescheduleRequest.findFirst({
+    where: { appointmentId, status: 'PENDING' },
+    select: { id: true },
+  });
+  if (delay) return { changed: false, clientId: appointment.clientId };
   const updated = await db.appointment.updateMany({
     where: { id: appointmentId, status: AppointmentStatus.CONFIRMED },
     data: { status: AppointmentStatus.NO_SHOW },

@@ -74,6 +74,7 @@ export class JobDispatch implements OnModuleInit {
     });
     let recovered = 0;
     for (const row of pending) {
+      if (row.queue === 'external-delivery') continue;
       if (row.queue === 'notification') {
         try {
           const notice = asNotice(row.payload);

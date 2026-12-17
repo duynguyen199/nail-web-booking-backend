@@ -6,6 +6,7 @@ import { NotificationService } from 'src/notification/notification.service';
 import { PrismaService } from 'src/prisma/prisma.service';
 import { claimNoShow } from 'src/scheduling/no-show';
 import { readSchedulingPolicy } from 'src/scheduling/policy';
+import { expireRescheduleRequests } from 'src/scheduling/reschedule-request';
 
 @Injectable()
 @Processor('autoCancel')
@@ -23,6 +24,33 @@ export class AutoCancelProcessor extends WorkerHost {
       where: { id: appointmentId },
       include: { checkins: true },
     });
+    const expired = await expireRescheduleRequests(this.prisma);
+    for (const row of expired) {
+      await this.notification.createNotification(
+        row.clientId,
+        NotificationType.APPOINTMENT_RESCHEDULE_EXPIRED,
+        {
+          title: 'The time-change request expired',
+          body: 'Your original appointment is unchanged.',
+          details: { requestId: row.id, appointmentId: row.appointmentId },
+        },
+      );
+      await this.notification.createNotification(
+        row.technicianId,
+        NotificationType.APPOINTMENT_RESCHEDULE_EXPIRED,
+        {
+          title: 'The client did not answer in time',
+          body: 'The original appointment is unchanged.',
+          details: { requestId: row.id, appointmentId: row.appointmentId },
+        },
+      );
+    }
+    const acknowledgedDelay =
+      await this.prisma.appointmentRescheduleRequest.findFirst({
+        where: { appointmentId, status: 'PENDING' },
+        select: { id: true },
+      });
+    if (acknowledgedDelay) return;
     if (!existing || existing.status !== AppointmentStatus.CONFIRMED) return;
     if (existing.checkins.length > 0) return;
     if (startAt && existing.startAt.toISOString() !== startAt) return;

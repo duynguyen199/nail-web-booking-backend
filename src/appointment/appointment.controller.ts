@@ -225,7 +225,7 @@ export class AppointmentController {
   @ApiBearerAuth('access-token')
   @ApiOperation({
     summary:
-      'Cancel a pending or confirmed appointment. A client must cancel a confirmed appointment before the notice window.',
+      'Cancel a pending or confirmed appointment. A client must cancel a confirmed appointment before the notice window, unless a technician delay request is pending or accepted.',
   })
   async cancel(
     @Req() req: AuthenticatedRequest,
@@ -247,7 +247,7 @@ export class AppointmentController {
   @ApiBearerAuth('access-token')
   @ApiOperation({
     summary:
-      'Move an appointment. The previous row becomes RESCHEDULED and a new pending appointment keeps the original price and duration.',
+      'Move an appointment when the client chooses a new time. A technician cannot move a confirmed appointment here; the client must accept a reschedule request. The previous row becomes RESCHEDULED and a new pending appointment keeps the original price and duration.',
   })
   @ApiConflictResponse({ description: 'The new time is already booked' })
   async reschedule(

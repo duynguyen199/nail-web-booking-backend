@@ -6,6 +6,8 @@ import { QueueModule } from 'src/queue/queue.module';
 import { SchedulingModule } from 'src/scheduling/scheduling.module';
 import { AppointmentController } from './appointment.controller';
 import { AppointmentService } from './appointment.service';
+import { RescheduleRequestController } from './reschedule-request.controller';
+import { RescheduleRequestService } from './reschedule-request.service';
 
 @Module({
   imports: [
@@ -15,7 +17,7 @@ import { AppointmentService } from './appointment.service';
     SchedulingModule,
     NotificationModule,
   ],
-  controllers: [AppointmentController],
-  providers: [AppointmentService],
+  controllers: [AppointmentController, RescheduleRequestController],
+  providers: [AppointmentService, RescheduleRequestService],
 })
 export class AppointmentModule {}
