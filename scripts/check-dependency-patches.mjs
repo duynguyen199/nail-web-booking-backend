@@ -47,6 +47,7 @@ function requireAtLeast(name, minimum) {
 requireAtLeast('cross-spawn', '7.1.1');
 requireAtLeast('handlebars', '4.7.10');
 requireAtLeast('proxy-addr', '2.0.8');
+requireAtLeast('deepmerge-ts', '8.0.2');
 
 const parserVersions = resolvedVersions('fast-xml-parser');
 console.log(`fast-xml-parser: ${parserVersions.join(', ') || '(none)'}`);

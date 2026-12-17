@@ -17,7 +17,7 @@ pnpm install --frozen-lockfile
 
 `pnpm-lock.yaml` is the only lockfile. Do not add `package-lock.json`, `yarn.lock`, or a second pnpm lockfile. The Prisma client is generated into `generated/prisma` and is not committed. Production output is `dist`. The old `dist 2` compile is not used.
 
-`package.json` overrides keep patched releases of `cross-spawn`, `fast-xml-parser` 5.x, `handlebars`, `proxy-addr`, `axios`, `body-parser`, `effect`, `form-data`, `js-yaml` 4.x, and `jws` 3.x. `s3rver` still depends on `fast-xml-parser` 3.x because its XML API is not compatible with the patched 5.x release. PostgreSQL is accessed through Prisma. TypeORM and `mysql2` are not used.
+`package.json` overrides keep patched releases of `cross-spawn`, `fast-xml-parser` 5.x, `handlebars`, `proxy-addr`, `axios`, `body-parser`, `effect`, `form-data`, `js-yaml` 4.x, `jws` 3.x, and `deepmerge-ts` 7.x. The `deepmerge-ts` override installs 8.0.2, which fixes `GHSA-ggr8-5vv4-36mx`, in place of the 7.1.5 pin from `@prisma/config` 6.19.3. `s3rver` still depends on `fast-xml-parser` 3.x because its XML API is not compatible with the patched 5.x release. PostgreSQL is accessed through Prisma 6. TypeORM, `mysql2`, and a Prisma 7 migration are not used.
 
 `node scripts/check-dependency-patches.mjs` fails if a patched version regresses. It also fails when production audit reports a critical finding, or a high finding that lacks an approved and unexpired exception for that exact advisory id, package version, and dependency path. Pending records in `docs/production-audit-exceptions.md` do not suppress findings. An exception expires on its `expiresOn` UTC date.
 
