@@ -1194,7 +1194,7 @@ describe('client-approved rescheduling', () => {
     expect(swept.status).toBe(200);
     expect(
       cancellations.removed.some((jobId) =>
-        jobId.startsWith(`auto-cancel:${earlyDeadline.id}:`),
+        jobId.startsWith(`auto-cancel-${earlyDeadline.id}-`),
       ),
     ).toBe(false);
     expect(cancellations.removed.length).toBeGreaterThanOrEqual(
@@ -1202,7 +1202,7 @@ describe('client-approved rescheduling', () => {
     );
     expect(
       cancellations.removed.some((jobId) =>
-        jobId.startsWith(`auto-cancel:${lateDeadline.id}:`),
+        jobId.startsWith(`auto-cancel-${lateDeadline.id}-`),
       ),
     ).toBe(true);
     expect((await claimNoShow(prisma, earlyDeadline.id)).changed).toBe(true);
@@ -1381,7 +1381,7 @@ describe('client-approved rescheduling', () => {
     expect(withdrawn.status).toBe(201);
     expect(
       cancellations.removed.some((jobId) =>
-        jobId.startsWith(`auto-cancel:${withdrawnVisit.id}:`),
+        jobId.startsWith(`auto-cancel-${withdrawnVisit.id}-`),
       ),
     ).toBe(true);
     expect((await claimNoShow(prisma, withdrawnVisit.id)).changed).toBe(false);

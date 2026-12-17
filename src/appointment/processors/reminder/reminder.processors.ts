@@ -2,6 +2,7 @@ import { Processor, WorkerHost } from '@nestjs/bullmq';
 import { Injectable } from '@nestjs/common';
 import { Job } from 'bullmq';
 import { AppointmentStatus } from 'generated/prisma';
+import { reminderMessage } from 'src/appointment/reminder-message';
 import { PrismaService } from 'src/prisma/prisma.service';
 import { SmsService } from 'src/sms/sms.service';
 
@@ -19,7 +20,10 @@ export class ReminderProcessors extends WorkerHost {
     const { appointmentId, startAt } = job.data;
     const appointment = await this.prismaService.appointment.findUnique({
       where: { id: appointmentId },
-      include: { client: true },
+      include: {
+        client: true,
+        tech: { include: { nailTechProfile: { select: { timeZone: true } } } },
+      },
     });
     if (!appointment || appointment.status !== AppointmentStatus.CONFIRMED)
       return;
@@ -34,8 +38,12 @@ export class ReminderProcessors extends WorkerHost {
       data: { reminderSentAt: new Date() },
     });
     if (claimed.count !== 1) return;
-    const checkInUrl = `${process.env.FRONTEND_URL ?? ''}/checkin/${appointmentId}`;
-    const message = `Reminder: You have a nail appointment at ${appointment.startAt.toISOString()}. Please check in online: ${checkInUrl}`;
+    const message = reminderMessage({
+      appointmentId,
+      startAt: appointment.startAt,
+      timeZone: appointment.tech.nailTechProfile?.timeZone ?? 'UTC',
+      frontendUrl: process.env.FRONTEND_URL ?? process.env.APP_PUBLIC_URL ?? '',
+    });
     try {
       await this.sms.sendSms(appointment.client.phoneNumber, message);
     } catch (error: unknown) {

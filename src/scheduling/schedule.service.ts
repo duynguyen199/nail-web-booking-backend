@@ -78,6 +78,15 @@ export class ScheduleService {
           'Selected design is not part of this technician portfolio',
         );
       }
+      if (design.deletedAt) {
+        throw new BadRequestException('This design is no longer available');
+      }
+      if (design.publication !== 'PUBLISHED') {
+        throw new BadRequestException('This design is not published');
+      }
+      if (design.audience !== 'PUBLIC') {
+        throw new BadRequestException('This design is not available to book');
+      }
       if (design.technicianServiceId !== offering.id) {
         throw new BadRequestException(
           'Selected design is not offered with this service',
