@@ -1,8 +1,8 @@
 import { assertTimeZone, zonedParts } from 'src/scheduling/time-zone';
 
-/** Client visit page. Check-in is the authorized POST /appointment/:id/checkin on that visit. */
+/** Reminder check-in page. It posts to the authorized POST /appointment/:id/checkin. */
 export function clientAppointmentPath(appointmentId: string): string {
-  return `/client/appointments/${appointmentId}`;
+  return `/checkin/${appointmentId}`;
 }
 
 export function formatVisitTime(instant: Date, timeZone: string): string {

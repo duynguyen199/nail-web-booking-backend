@@ -491,10 +491,8 @@ describe('review corrections', () => {
     await processor.process(job(ny, '2026-12-18T15:00:00.000Z'));
     expect(sent[0]).toContain('10:00');
     expect(sent[0]).toContain('America/New_York');
-    expect(sent[0]).toContain(
-      `http://studio.example/client/appointments/${ny}`,
-    );
-    expect(sent[0]).not.toContain('/checkin/');
+    expect(sent[0]).toContain(`http://studio.example/checkin/${ny}`);
+    expect(sent[0]).not.toContain('/client/appointments/');
     expect(sent[0]).not.toContain('T15:00:00.000Z');
     await prisma().nailTechProfile.update({
       where: { userId: TECH_ID },

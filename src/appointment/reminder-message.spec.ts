@@ -23,7 +23,7 @@ describe('reminder messages', () => {
     expect(ny).not.toContain('T15:00:00.000Z');
   });
 
-  it('links the reminder to the client visit route', () => {
+  it('links the reminder to the check-in route', () => {
     const message = reminderMessage({
       appointmentId: '11111111-1111-4111-8111-111111111111',
       startAt: start,
@@ -31,12 +31,12 @@ describe('reminder messages', () => {
       frontendUrl: 'https://studio.example/',
     });
     expect(message).toContain(
-      'https://studio.example/client/appointments/11111111-1111-4111-8111-111111111111',
+      'https://studio.example/checkin/11111111-1111-4111-8111-111111111111',
     );
     expect(message).toContain('09:00');
     expect(message).toContain('America/Chicago');
-    expect(message).not.toContain('/checkin/');
-    expect(clientAppointmentPath('abc')).toBe('/client/appointments/abc');
+    expect(message).not.toContain('/client/appointments/');
+    expect(clientAppointmentPath('abc')).toBe('/checkin/abc');
   });
 });
 
