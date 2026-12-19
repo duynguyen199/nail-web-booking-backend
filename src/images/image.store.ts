@@ -22,9 +22,12 @@ export interface ImageStore {
   }): Promise<DesignRow>;
   updateDesign(id: string, key: string, url: string): Promise<void>;
   deleteDesign(id: string): Promise<void>;
-  findAppointment(
-    id: string,
-  ): Promise<{ id: string; clientId: string; techId: string } | null>;
+  findAppointment(id: string): Promise<{
+    id: string;
+    clientId: string;
+    techId: string;
+    status: string;
+  } | null>;
   createImage(input: NewStoredImage): Promise<StoredRow>;
   updateImage(
     id: string,

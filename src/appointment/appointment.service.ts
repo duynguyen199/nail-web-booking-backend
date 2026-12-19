@@ -19,6 +19,10 @@ import { PrismaService } from 'src/prisma/prisma.service';
 import { JobDispatch } from 'src/queue/job-dispatch';
 import { qualifiesForPenaltyWaiver } from 'src/reschedule/request-rules';
 import { readSchedulingPolicy } from 'src/scheduling/policy';
+import {
+  visitEligibility,
+  type VisitEligibility,
+} from 'src/scheduling/visit-eligibility';
 import { parseInstant } from 'src/scheduling/time-zone';
 import { ScheduleService } from 'src/scheduling/schedule.service';
 import { CreateAppointmentDto } from './dto/create-appointment.dto';
@@ -168,6 +172,7 @@ export class AppointmentService {
       NotificationType.APPOINTMENT_CONFIRMED,
       'Appointment confirmed',
       'Your nail appointment is confirmed.',
+      appointment.id,
     );
     return appointment;
   }
@@ -196,6 +201,7 @@ export class AppointmentService {
       NotificationType.APPOINTMENT_DENIED,
       'Appointment declined',
       reason,
+      appointment.id,
     );
     return appointment;
   }
@@ -237,6 +243,7 @@ export class AppointmentService {
       NotificationType.APPOINTMENT_CANCELLED,
       'Appointment cancelled',
       reason ?? 'This appointment was cancelled.',
+      appointment.id,
     );
     return appointment;
   }
@@ -332,6 +339,7 @@ export class AppointmentService {
         NotificationType.APPOINTMENT_RESCHEDULED,
         'Appointment rescheduled',
         'A new time is pending confirmation.',
+        created.id,
       );
       return created;
     } catch (error: unknown) {
@@ -390,7 +398,7 @@ export class AppointmentService {
     status?: string,
     from?: string,
     to?: string,
-  ): Promise<Appointment[]> {
+  ) {
     const where: Prisma.AppointmentWhereInput = {};
     if (role === 'CLIENT') where.clientId = userId;
     else if (role === 'NAIL_TECH') where.techId = userId;
@@ -405,15 +413,77 @@ export class AppointmentService {
       if (from) where.startAt.gte = new Date(from);
       if (to) where.startAt.lte = new Date(to);
     }
-    return this.prismaService.appointment.findMany({
+    const rows = await this.prismaService.appointment.findMany({
       where,
       include: {
         client: { select: { username: true, email: true } },
-        tech: { select: { username: true, email: true } },
+        tech: {
+          select: {
+            username: true,
+            email: true,
+            nailTechProfile: { select: { timeZone: true } },
+          },
+        },
         service: true,
       },
       orderBy: { startAt: 'asc' },
     });
+    const now = new Date();
+    const policy = readSchedulingPolicy();
+    const waived = await this.waivedAppointmentIds(
+      rows.map((row) => row.id),
+      now,
+    );
+    const result: Array<
+      Omit<(typeof rows)[number], 'tech'> & {
+        tech: { username: string; email: string };
+      } & VisitEligibility
+    > = [];
+    for (const row of rows) {
+      const { nailTechProfile, ...tech } = row.tech;
+      result.push({
+        ...row,
+        tech,
+        ...visitEligibility({
+          status: row.status,
+          startAt: row.startAt,
+          role,
+          now,
+          timeZone: nailTechProfile?.timeZone ?? 'UTC',
+          policy,
+          noticeWaived: waived.has(row.id),
+          rescheduleCount: await this.rescheduleCount(row.id),
+        }),
+      });
+    }
+    return result;
+  }
+
+  async eligibilityFor(
+    actor: BookingActor,
+    id: string,
+  ): Promise<VisitEligibility & { appointmentId: string }> {
+    const existing = await this.requireAppointment(id);
+    this.assertOwner(actor, existing);
+    const profile = await this.prismaService.nailTechProfile.findUnique({
+      where: { userId: existing.techId },
+      select: { timeZone: true },
+    });
+    const now = new Date();
+    const waived = await this.delayWaivesPenalty(existing.id);
+    return {
+      appointmentId: existing.id,
+      ...visitEligibility({
+        status: existing.status,
+        startAt: existing.startAt,
+        role: actor.role,
+        now,
+        timeZone: profile?.timeZone ?? 'UTC',
+        policy: readSchedulingPolicy(),
+        noticeWaived: waived,
+        rescheduleCount: await this.rescheduleCount(existing.id),
+      }),
+    };
   }
 
   async checkInAppointment(
@@ -426,6 +496,9 @@ export class AppointmentService {
       throw new ForbiddenException(
         'You do not have permission for this action',
       );
+    }
+    if (existing.status === AppointmentStatus.CHECKED_IN) {
+      throw new ConflictException('This appointment is already checked in');
     }
     this.assertTransition(existing.status, AppointmentStatus.CHECKED_IN);
     const policy = readSchedulingPolicy();
@@ -461,6 +534,7 @@ export class AppointmentService {
       NotificationType.APPOINTMENT_CHECKED_IN,
       'Checked in',
       'You are checked in for your appointment.',
+      existing.id,
     );
     return {
       message: 'Check-in successful!',
@@ -585,26 +659,56 @@ export class AppointmentService {
     return count;
   }
 
+  private async waivedAppointmentIds(
+    ids: string[],
+    now: Date,
+  ): Promise<Set<string>> {
+    if (ids.length === 0) return new Set();
+    const pending =
+      await this.prismaService.appointmentRescheduleRequest.findMany({
+        where: {
+          appointmentId: { in: ids },
+          status: RescheduleRequestStatus.PENDING,
+          expiresAt: { gt: now },
+        },
+        select: { appointmentId: true, delayMinutes: true },
+      });
+    const minimum = readSchedulingPolicy().delayWaiverMinutes;
+    return new Set(
+      pending
+        .filter((row) => qualifiesForPenaltyWaiver(row.delayMinutes, minimum))
+        .map((row) => row.appointmentId),
+    );
+  }
+
   private async notify(
     userId: string,
     type: NotificationType,
     title: string,
     body: string,
+    appointmentId?: string,
   ): Promise<void> {
     try {
       await this.notifications.createNotification(userId, type, {
         title,
         body,
+        appointmentId,
       });
     } catch (error: unknown) {
       const message =
         error instanceof Error ? error.message : 'Notification failed';
       await this.prismaService.notificationOutbox.create({
         data: {
-          dedupeKey: `notice:${type}:${userId}:${Date.now()}`,
+          dedupeKey: `notice:${type}:${userId}:${appointmentId ?? 'none'}:${Date.now()}`,
           queue: 'notification',
           jobName: 'createNotification',
-          payload: { userId, type, title, body },
+          payload: {
+            userId,
+            type,
+            title,
+            body,
+            ...(appointmentId ? { appointmentId } : {}),
+          },
           runAt: new Date(),
           lastError: message,
         },

@@ -247,10 +247,12 @@ model Notification {
   payload   Json?
   createdAt DateTime         @default(now())
   readAt    DateTime?
+  /// Set by outbox delivery so a retry does not insert a second row.
+  dedupeKey String?          @unique
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  @@index([userId])
+  @@index([userId, createdAt])
 }
 
 model Checkin {
@@ -499,18 +501,23 @@ model MfaRecoveryCode {
 }
 
 model NotificationOutbox {
-  id          String    @id @default(uuid())
-  dedupeKey   String    @unique
-  queue       String
-  jobName     String
-  payload     Json
-  runAt       DateTime
-  attempts    Int       @default(0)
-  lastError   String?
-  deliveredAt DateTime?
-  createdAt   DateTime  @default(now())
+  id             String    @id @default(uuid())
+  dedupeKey      String    @unique
+  queue          String
+  jobName        String
+  payload        Json
+  runAt          DateTime
+  attempts       Int       @default(0)
+  lastError      String?
+  deliveredAt    DateTime?
+  createdAt      DateTime  @default(now())
+  claimedAt      DateTime?
+  claimToken     String?
+  nextAttemptAt  DateTime?
+  deadLetteredAt DateTime?
 
   @@index([deliveredAt, runAt])
+  @@index([deliveredAt, deadLetteredAt, nextAttemptAt])
 }
 
 model OneTimeToken {

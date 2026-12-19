@@ -1467,6 +1467,41 @@
         ]
       }
     },
+    "/appointment/{id}/eligibility": {
+      "get": {
+        "operationId": "AppointmentController_eligibility",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Server-calculated check-in, cancellation, and reschedule eligibility"
+          },
+          "401": {
+            "description": "Missing or invalid access token"
+          },
+          "403": {
+            "description": "The caller is not the client, the assigned technician, or an administrator"
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "summary": "Server-calculated check-in, cancellation, and reschedule eligibility for one appointment",
+        "tags": [
+          "Appointment"
+        ]
+      }
+    },
     "/appointment/{id}/checkin": {
       "post": {
         "operationId": "AppointmentController_checkIn",
@@ -1622,20 +1657,167 @@
             "description": "Notification created successfully"
           }
         },
-        "summary": "Create a new notification",
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "summary": "Create a new notification. Administrators only.",
         "tags": [
           "notifications"
         ]
       },
       "get": {
+        "operationId": "NotificationController_findMine",
+        "parameters": [
+          {
+            "name": "cursor",
+            "required": false,
+            "in": "query",
+            "schema": { "type": "string" }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": { "type": "string" }
+          },
+          {
+            "name": "unread",
+            "required": false,
+            "in": "query",
+            "schema": { "type": "string" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of the caller's notifications"
+          },
+          "401": {
+            "description": "Missing or invalid access token"
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "summary": "List the signed-in user's notifications, newest first",
+        "tags": [
+          "notifications"
+        ]
+      }
+    },
+    "/notification/unread-count": {
+      "get": {
+        "operationId": "NotificationController_unreadCount",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Unread count for the signed-in user"
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "summary": "Count the caller's unread notifications",
+        "tags": [
+          "notifications"
+        ]
+      }
+    },
+    "/notification/read-all": {
+      "post": {
+        "operationId": "NotificationController_markAllRead",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": "Every notification for the caller is marked read"
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "summary": "Mark every notification for the caller as read",
+        "tags": [
+          "notifications"
+        ]
+      }
+    },
+    "/notification/admin": {
+      "get": {
         "operationId": "NotificationController_findAll",
         "parameters": [],
         "responses": {
           "200": {
-            "description": "List of all notifications"
+            "description": "A page of notifications across accounts"
+          },
+          "403": {
+            "description": "The caller is not an administrator"
           }
         },
-        "summary": "Get all notifications",
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "summary": "List notifications across accounts. Administrators only.",
+        "tags": [
+          "notifications"
+        ]
+      }
+    },
+    "/admin/notification-outbox": {
+      "get": {
+        "operationId": "OutboxController_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Outbox rows that exhausted their retries"
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "summary": "List notification outbox rows that exhausted their retries",
+        "tags": [
+          "notifications"
+        ]
+      }
+    },
+    "/admin/notification-outbox/{id}/replay": {
+      "post": {
+        "operationId": "OutboxController_replay",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "The exhausted row was reset and delivery was tried again"
+          },
+          "404": {
+            "description": "That outbox row cannot be replayed"
+          }
+        },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "summary": "Replay one exhausted notification outbox row",
         "tags": [
           "notifications"
         ]
@@ -1660,7 +1842,12 @@
             "description": "List of user-specific notifications"
           }
         },
-        "summary": "Get notifications by user ID",
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "summary": "List one account's notifications. The caller must be that user or an administrator.",
         "tags": [
           "notifications"
         ]
@@ -1685,7 +1872,12 @@
             "description": "Notification marked as read"
           }
         },
-        "summary": "Mark notification as read",
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "summary": "Mark one of the caller's notifications as read",
         "tags": [
           "notifications"
         ]
@@ -1706,9 +1898,18 @@
         ],
         "responses": {
           "200": {
-            "description": ""
+            "description": "The notification was deleted"
+          },
+          "403": {
+            "description": "The caller does not own that notification"
           }
         },
+        "security": [
+          {
+            "access-token": []
+          }
+        ],
+        "summary": "Delete one of the caller's notifications",
         "tags": [
           "notifications"
         ]
@@ -1827,7 +2028,7 @@
             "access-token": []
           }
         ],
-        "summary": "Accept the proposed time. The original appointment becomes RESCHEDULED and a confirmed appointment keeps the same service, price, duration, and design. A later delay on a confirmed visit can be accepted after the original end until the proposed start. Check-in, cancellation, completion, and any other resolution cannot be accepted. Availability is checked again inside the transaction.",
+        "summary": "Accept the proposed time. The response keeps the request fields and adds replacementAppointmentId for the new confirmed appointment. The original appointment becomes RESCHEDULED and the confirmed appointment keeps the same service, price, duration, and design. A later delay on a confirmed visit can be accepted after the original end until the proposed start. Check-in, cancellation, completion, and any other resolution cannot be accepted. Availability is checked again inside the transaction.",
         "tags": [
           "Appointment reschedule"
         ]

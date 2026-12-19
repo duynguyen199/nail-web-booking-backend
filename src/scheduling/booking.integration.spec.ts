@@ -878,7 +878,7 @@ describe('booking reliability', () => {
         workingHours: { start: '09:00', end: '17:00' },
       },
     });
-    const created = await book('2026-12-18T10:00:00.000Z');
+    const created = await book('2027-03-15T10:00:00.000Z');
     expect(created.status).toBe(201);
     const id = idOf(created);
     await request(server())

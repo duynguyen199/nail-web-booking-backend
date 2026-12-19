@@ -111,6 +111,8 @@ describe('integrated migrations', () => {
         'appt-old', 'user-old', 'user-old', 'svc-old',
         '2026-12-20T15:00:00Z', '2026-12-20T16:00:00Z', 'PENDING'
       );
+      INSERT INTO "Notification" (id, "userId", type, title)
+      VALUES ('note-old', 'user-old', 'GENERAL', 'Kept');
     `,
     );
 
@@ -178,5 +180,17 @@ describe('integrated migrations', () => {
         `SELECT confdeltype::text FROM pg_constraint WHERE conname = 'AdminAuditLog_actorId_fkey'`,
       ),
     ).toBe('n');
+    expect(
+      psql(
+        databaseUrl,
+        `SELECT title || '|' || ("dedupeKey" IS NULL)::text FROM "Notification" WHERE id = 'note-old'`,
+      ),
+    ).toBe('Kept|true');
+    expect(
+      psql(
+        databaseUrl,
+        `SELECT COUNT(*) FROM information_schema.columns WHERE table_name = 'NotificationOutbox' AND column_name IN ('claimedAt', 'claimToken', 'nextAttemptAt', 'deadLetteredAt')`,
+      ),
+    ).toBe('4');
   });
 });

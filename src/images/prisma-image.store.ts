@@ -72,8 +72,13 @@ interface ImageDatabase {
   appointment: {
     findUnique(args: {
       where: { id: string };
-      select: { id: true; clientId: true; techId: true };
-    }): Promise<{ id: string; clientId: string; techId: string } | null>;
+      select: { id: true; clientId: true; techId: true; status: true };
+    }): Promise<{
+      id: string;
+      clientId: string;
+      techId: string;
+      status: string;
+    } | null>;
   };
   storedImage: {
     create(args: { data: NewStoredImage }): Promise<StoredRow>;
@@ -188,12 +193,15 @@ export class PrismaImageStore implements ImageStore {
     await this.db.portfolioImage.delete({ where: { id } });
   }
 
-  findAppointment(
-    id: string,
-  ): Promise<{ id: string; clientId: string; techId: string } | null> {
+  findAppointment(id: string): Promise<{
+    id: string;
+    clientId: string;
+    techId: string;
+    status: string;
+  } | null> {
     return this.db.appointment.findUnique({
       where: { id },
-      select: { id: true, clientId: true, techId: true },
+      select: { id: true, clientId: true, techId: true, status: true },
     });
   }
 

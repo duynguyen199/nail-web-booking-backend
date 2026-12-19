@@ -64,6 +64,7 @@ export class AutoCancelProcessor extends WorkerHost {
         {
           title: 'Appointment marked as No-Show',
           body: 'You missed your check-in window.',
+          appointmentId,
         },
       );
     } catch (error: unknown) {

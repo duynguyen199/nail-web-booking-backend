@@ -486,6 +486,28 @@ describe('Image integration', () => {
     expect(await objectExists(s3, PRIVATE_BUCKET, key)).toBe(false);
   });
 
+  it('rejects a new reference photo after the appointment is cancelled', async () => {
+    execFileSync(
+      'psql',
+      [
+        process.env.DATABASE_URL ?? '',
+        '-v',
+        'ON_ERROR_STOP=1',
+        '-c',
+        `UPDATE "Appointment" SET status = 'CANCELLED' WHERE id = '${APPOINTMENT_ID}'`,
+      ],
+      { stdio: 'inherit' },
+    );
+    await request(http())
+      .post(`/images/appointments/${APPOINTMENT_ID}`)
+      .set('Authorization', `Bearer ${clientUser.accessToken}`)
+      .attach('file', await sampleJpeg(), {
+        filename: 'late.jpg',
+        contentType: 'image/jpeg',
+      })
+      .expect(400);
+  });
+
   it('sweeps orphaned uploads and leaves existing images in place', async () => {
     const server = http();
     const orphan = Buffer.from('orphan-bytes');

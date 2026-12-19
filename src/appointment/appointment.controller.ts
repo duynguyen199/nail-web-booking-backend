@@ -171,6 +171,23 @@ export class AppointmentController {
     );
   }
 
+  @Get(':id/eligibility')
+  @UseGuards(RolesGuard)
+  @Roles('CLIENT', 'NAIL_TECH', 'ADMIN')
+  @ApiBearerAuth('access-token')
+  @ApiOperation({
+    summary:
+      'Server-calculated check-in, cancellation, and reschedule eligibility for one appointment',
+  })
+  async eligibility(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
+    const user = req.user;
+    if (!user) throw new UnauthorizedException();
+    return this.appointmentService.eligibilityFor(
+      { id: user.id, role: user.role },
+      id,
+    );
+  }
+
   @Get()
   @UseGuards(RolesGuard)
   @Roles('CLIENT', 'NAIL_TECH', 'ADMIN')
@@ -189,7 +206,7 @@ export class AppointmentController {
     @Query('status') status?: string,
     @Query('from') from?: string,
     @Query('to') to?: string,
-  ): Promise<Appointment[]> {
+  ) {
     const user = req.user;
     if (!user) {
       throw new UnauthorizedException();

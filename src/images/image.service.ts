@@ -19,6 +19,7 @@ import type {
   StoredRow,
 } from './image.types';
 import { prepareImage } from './image.validation';
+import { referenceUploadBlock } from 'src/scheduling/visit-eligibility';
 
 const MANAGED_PREFIXES = [
   'avatars/',
@@ -317,6 +318,8 @@ export class ImageService {
         'Only the client on this appointment can add reference images',
       );
     }
+    const blocked = referenceUploadBlock(appointment.status);
+    if (blocked) throw new BadRequestException(blocked);
     const image = await this.putDerivative({
       ownerId: userId,
       purpose: 'APPOINTMENT_REFERENCE',
@@ -656,6 +659,8 @@ export class ImageService {
         return;
       }
     }
+    const account = await this.store.findAccount(userId);
+    if (account?.role === 'ADMIN') return;
     if (await this.store.hasInspirationShare(image.id, userId)) return;
     throw new ForbiddenException('You cannot view this image');
   }

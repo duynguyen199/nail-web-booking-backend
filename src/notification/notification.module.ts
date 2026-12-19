@@ -4,9 +4,10 @@ import { NotificationController } from './notification.controller';
 import { NotificationGateway } from './notification.gateway';
 import { EventEmitterModule } from '@nestjs/event-emitter';
 import { PrismaService } from 'src/prisma/prisma.service';
+import { AuthModule } from 'src/auth/auth.module';
 
 @Module({
-  imports: [EventEmitterModule.forRoot()],
+  imports: [EventEmitterModule.forRoot(), AuthModule],
   controllers: [NotificationController],
   providers: [NotificationService, PrismaService, NotificationGateway],
   exports: [NotificationService],
