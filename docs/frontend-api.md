@@ -129,6 +129,18 @@ A booked design must belong to that technician, be published, be public, not be 
 
 The reminder text uses the technician profile time zone, not a bare UTC timestamp. Its link is `{FRONTEND_URL}/checkin/{appointmentId}`, the signed-in check-in page. That page and the visit page both check in with `POST /appointment/:id/checkin`.
 
+`GET /appointment/:id/eligibility` returns the server clock and the check-in window for the client, the assigned technician, or an administrator. The fields are `canCheckIn`, `checkInOpensAt`, `checkInClosesAt`, `checkInUnavailableReason`, `serverTime`, `technicianTimeZone`, `canCancel`, `cancelUnavailableReason`, `cancellationNoticeWaived`, `canReschedule`, `rescheduleUnavailableReason`, and `rescheduleNoticeWaived`. The same fields are added to each appointment in `GET /appointment`. Check-in opens `CHECKIN_EARLY_MINUTES` before the start, 30 by default, and stays open through the closing instant. A second check-in returns 409.
+
+Accepting a reschedule request still returns the request. The response also includes `replacementAppointmentId`, the new confirmed visit. The earlier fields are unchanged.
+
+Notification routes require a bearer token. `GET /notification` returns `{ items, unreadCount, nextCursor }` for the signed-in user. `cursor`, `limit`, and `unread=true` are optional. `GET /notification/unread-count` returns `{ unreadCount }`. `POST /notification/read-all` marks that user's notifications read. `PATCH /notification/:id/read` and `DELETE /notification/:id` work only for the owner, or for an administrator. `GET /notification/:userId` returns that user's page only when the caller is that user or an administrator. `GET /notification/admin` and `POST /notification` are administrator-only. A client or technician cannot list another account's notifications.
+
+Each stored notification payload includes `eventType`, `occurredAt`, and, when the notice is about a visit, `appointmentId`. A reschedule notice also includes `rescheduleRequestId`. The client can open `/client/appointments/{appointmentId}` or, for a reminder, `/checkin/{appointmentId}`.
+
+The Socket.IO connection must send the access token as `auth.token` or as `Authorization: Bearer`. The server joins that socket only to the user's own room. An unauthenticated socket, an expired token, a suspended account, or a user with no live refresh session is disconnected. Logout disconnects that user's sockets. The existing event name `notification:{userId}` is still emitted, and only to that room. `notification.read` carries `{ userId, ids, readAt, all }` so another device can update the same read state.
+
+`GET /admin/notification-outbox` lists supported outbox rows that exhausted five attempts. `POST /admin/notification-outbox/:id/replay` lets an administrator send one of those rows again. Reference photos cannot be uploaded to a cancelled, completed, declined, no-show, or already rescheduled appointment.
+
 A technician does not move a confirmed appointment with `POST /appointment/:id/reschedule`. That call returns 400. The technician sends a request under `/appointment-reschedule`, and the original time stays reserved until the client accepts. Accepting creates a new `CONFIRMED` appointment with the same service name, price, duration, currency, buffer, and design. Declining, withdrawing, or expiring leaves the original appointment unchanged. A request expires at the earlier of the response window and the proposed start, so it cannot be accepted once that start has arrived. A confirmed appointment with a later delay can still be accepted after the original end, until that proposed start. Accepting at or after `proposedStartAt` returns 409, marks the request `EXPIRED`, and leaves the original appointment in place. Check-in, cancellation, completion, a no-show, or any other resolution cannot be accepted; the request is closed and the appointment stays as it is. If the proposed time was taken, the request becomes `SUPERSEDED`, the original appointment stays, and the technician can send a replacement while the original visit has not ended. A client who wants a different time still uses `POST /appointment/:id/reschedule`, which supersedes the pending request. No-show protection follows the effective closure, not the time a worker later writes the row. Expiration uses `expiresAt`. Withdrawal, decline, and supersession use the earlier of that action and `expiresAt`. A later delay that was still open at the original start is not a no-show. A request whose deadline passed before the original start does not protect the client, even when the worker records it afterward. An earlier proposal does not prevent a no-show. Accepting cancels the old reminder and no-show jobs and schedules them for the new visit. Closing a later delay that covered the original start also cancels those original jobs.
 
 ## Reported designs and audit names
@@ -528,6 +540,7 @@ Responses:
 
 ### GET /appointment
 
+Each appointment includes the server-calculated fields from `GET /appointment/:id/eligibility`.
 
 Authentication: Bearer access token.
 Tag: Appointment.
@@ -569,6 +582,23 @@ Responses:
 - 201:
 - 401: Missing or invalid access token
 - 403: The signed-in role cannot perform this action
+
+### GET /appointment/{id}/eligibility
+
+Returns the server clock and whether this appointment can be checked in, cancelled, or rescheduled. The client, the assigned technician, or an administrator may call it. `canCheckIn` is true only for a confirmed visit from `checkInOpensAt` through `checkInClosesAt`, including both of those instants. `technicianTimeZone` is the technician profile zone, or `UTC` when the profile has none.
+
+Authentication: Bearer access token.
+Tag: Appointment.
+
+Parameters:
+
+- `path` `id` (string, required)
+
+Responses:
+
+- 200: Eligibility for that appointment
+- 401: Missing or invalid access token
+- 403: The caller is not the client, the assigned technician, or an administrator
 
 ### POST /appointment/{id}/checkin
 
@@ -771,7 +801,7 @@ Tag: Appointment reschedule.
 
 Responses:
 
-- 201: The accepted request and the new confirmed appointment
+- 201: The accepted request, including `replacementAppointmentId` for the new confirmed appointment
 - 403: Another client tried to answer
 - 409: Already answered, expired, no longer eligible, or the proposed time is gone
 - 429: Too many reschedule requests from this client
@@ -1541,9 +1571,9 @@ Responses:
 
 ### POST /notification
 
-Create a new notification
+Create a new notification. Administrators only.
 
-Authentication: Public.
+Authentication: Bearer access token.
 Tag: notifications.
 
 Request (application/json):
@@ -1567,19 +1597,88 @@ Responses:
 
 ### GET /notification
 
-Get all notifications
+List the signed-in user's notifications, newest first. The body is `{ items, unreadCount, nextCursor }`.
 
-Authentication: Public.
+Authentication: Bearer access token.
 Tag: notifications.
 
 Responses:
 
-- 200: List of all notifications
+- 200: A page of the caller's notifications
+
+### GET /notification/unread-count
+
+Returns `{ unreadCount }` for the signed-in user.
+
+Authentication: Bearer access token.
+Tag: notifications.
+
+Responses:
+
+- 200: Unread count
+- 401: Missing or invalid access token
+
+### POST /notification/read-all
+
+Marks every notification for the signed-in user as read and emits `notification.read` to that user's sockets.
+
+Authentication: Bearer access token.
+Tag: notifications.
+
+Responses:
+
+- 201: `{ updated }`
+- 401: Missing or invalid access token
+
+### GET /notification/admin
+
+Lists notifications across accounts. Administrators only.
+
+Authentication: Bearer access token.
+Tag: notifications.
+
+Responses:
+
+- 200: A page of notifications
+- 401: Missing or invalid access token
+- 403: The caller is not an administrator
+
+### GET /admin/notification-outbox
+
+Lists supported outbox rows that exhausted five delivery attempts. The rows stay stored until an administrator replays them.
+
+Authentication: Bearer access token.
+Tag: notifications.
+
+Responses:
+
+- 200: Dead-lettered outbox rows
+- 401: Missing or invalid access token
+- 403: The caller is not an administrator
+
+### POST /admin/notification-outbox/{id}/replay
+
+Resets one exhausted outbox row and tries delivery again.
+
+Authentication: Bearer access token.
+Tag: notifications.
+
+Parameters:
+
+- `path` `id` (string, required)
+
+Responses:
+
+- 201: `{ id, delivered }`
+- 401: Missing or invalid access token
+- 403: The caller is not an administrator
+- 404: That outbox row cannot be replayed
 
 ### DELETE /notification/{id}
 
+Delete one notification. The caller must own it, or be an administrator.
 
-Authentication: Public.
+Authentication: Bearer access token.
 Tag: notifications.
 
 Parameters:
@@ -1589,12 +1688,14 @@ Parameters:
 Responses:
 
 - 200:
+- 401: Missing or invalid access token
+- 403: The caller does not own that notification
 
 ### PATCH /notification/{id}/read
 
-Mark notification as read
+Mark one notification as read. The caller must own it, or be an administrator.
 
-Authentication: Public.
+Authentication: Bearer access token.
 Tag: notifications.
 
 Parameters:
@@ -1607,9 +1708,9 @@ Responses:
 
 ### GET /notification/{userId}
 
-Get notifications by user ID
+List one account's notifications. The caller must be that user or an administrator. The body matches `GET /notification`.
 
-Authentication: Public.
+Authentication: Bearer access token.
 Tag: notifications.
 
 Parameters:

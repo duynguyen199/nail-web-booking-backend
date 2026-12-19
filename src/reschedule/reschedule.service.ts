@@ -547,10 +547,12 @@ export class RescheduleService {
           'Another accepted visit now uses that time. The original appointment is unchanged.',
         );
       }
-      return this.prisma.appointmentRescheduleRequest.findUniqueOrThrow({
-        where: { id: outcome.request.id },
-        select: requestSelect,
-      });
+      const saved =
+        await this.prisma.appointmentRescheduleRequest.findUniqueOrThrow({
+          where: { id: outcome.request.id },
+          select: requestSelect,
+        });
+      return { ...saved, replacementAppointmentId: outcome.created.id };
     }
     if (outcome.kind === 'stale' || outcome.kind === 'expired') {
       await this.releaseOriginalJobs(outcome.request, {

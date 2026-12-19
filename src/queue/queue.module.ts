@@ -7,6 +7,8 @@ import { NotificationModule } from 'src/notification/notification.module';
 import { ReminderProcessors } from 'src/appointment/processors/reminder/reminder.processors';
 import { SmsModule } from 'src/sms/sms.module';
 import { JobDispatch } from './job-dispatch';
+import { OutboxController } from './outbox.controller';
+import { AuthModule } from 'src/auth/auth.module';
 
 @Module({
   imports: [
@@ -19,6 +21,7 @@ import { JobDispatch } from './job-dispatch';
     BullModule.registerQueue({ name: 'reminderQueue' }, { name: 'autoCancel' }),
     NotificationModule,
     SmsModule,
+    AuthModule,
   ],
   providers: [
     AutoCancelProcessor,
@@ -26,6 +29,7 @@ import { JobDispatch } from './job-dispatch';
     PrismaService,
     JobDispatch,
   ],
+  controllers: [OutboxController],
   exports: [BullModule, JobDispatch],
 })
 export class QueueModule {}

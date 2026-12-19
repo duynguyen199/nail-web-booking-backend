@@ -1,4 +1,6 @@
 import { Test, TestingModule } from '@nestjs/testing';
+import { JwtAuthGuard } from 'src/auth/jwt-auth.guard';
+import { RolesGuard } from 'src/auth/roles.guard';
 import { NotificationController } from './notification.controller';
 import { NotificationService } from './notification.service';
 
@@ -13,14 +15,22 @@ describe('NotificationController', () => {
           provide: NotificationService,
           useValue: {
             createNotification: jest.fn(),
-            findAll: jest.fn(),
+            listForUser: jest.fn(),
+            listAll: jest.fn(),
+            unreadCount: jest.fn(),
+            markAllRead: jest.fn(),
             findByUser: jest.fn(),
-            update: jest.fn(),
-            remove: jest.fn(),
+            markRead: jest.fn(),
+            removeOwn: jest.fn(),
           },
         },
       ],
-    }).compile();
+    })
+      .overrideGuard(JwtAuthGuard)
+      .useValue({ canActivate: () => true })
+      .overrideGuard(RolesGuard)
+      .useValue({ canActivate: () => true })
+      .compile();
 
     controller = module.get<NotificationController>(NotificationController);
   });

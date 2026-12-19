@@ -4,9 +4,11 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
   UnauthorizedException,
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { compare, hash } from 'bcrypt';
 import { PrismaService } from 'src/prisma/prisma.service';
 import { readAuthConfig, type AuthConfig } from './auth.config';
@@ -48,6 +50,7 @@ export class AuthService {
     prisma: PrismaService,
     private readonly jwtService: JwtService,
     private readonly mail: MailService,
+    @Optional() private readonly events?: EventEmitter2,
   ) {
     this.db = prisma as unknown as AuthDatabase;
     this.config = readAuthConfig();
@@ -375,12 +378,14 @@ export class AuthService {
     }
     if (existing.revokedAt) {
       await this.revokeFamily(existing.familyId);
+      this.events?.emit('auth.logout', { userId: existing.userId });
       return;
     }
     await this.db.refreshSession.updateMany({
       where: { id: existing.id, revokedAt: null },
       data: { revokedAt: new Date() },
     });
+    this.events?.emit('auth.logout', { userId: existing.userId });
   }
 
   async logoutAll(userId: string): Promise<void> {
@@ -388,6 +393,7 @@ export class AuthService {
       where: { userId, revokedAt: null },
       data: { revokedAt: new Date() },
     });
+    this.events?.emit('auth.logout', { userId });
   }
 
   async updateMe(userId: string, dto: UpdateMeDto): Promise<PublicUser> {
