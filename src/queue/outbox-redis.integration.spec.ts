@@ -1,7 +1,7 @@
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { PrismaClient } from 'generated/prisma';
 import { Queue } from 'bullmq';
-import { spawn, type ChildProcess } from 'child_process';
+import { spawn, spawnSync, type ChildProcess } from 'child_process';
 import { execFileSync } from 'child_process';
 import { mkdtempSync } from 'fs';
 import IORedis from 'ioredis';
@@ -18,10 +18,14 @@ import { bullJobId, JobDispatch } from './job-dispatch';
 const DATABASE_NAME = 'nail_test_phase13_redis';
 const USER_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa15';
 
+type RedisHandle = {
+  url: string;
+  process: ChildProcess | null;
+};
+
 describe('outbox recovery on an isolated Redis', () => {
   const originalDatabaseUrl = process.env.DATABASE_URL;
-  let redis: ChildProcess | undefined;
-  let redisUrl = '';
+  let redis: RedisHandle;
   let prisma: PrismaClient;
   let notifications: NotificationService;
 
@@ -33,9 +37,7 @@ describe('outbox recovery on an isolated Redis', () => {
       env: { ...process.env, DATABASE_URL: databaseUrl },
       stdio: 'inherit',
     });
-    const started = await startIsolatedRedis();
-    redis = started.process;
-    redisUrl = started.url;
+    redis = await openRedis();
     prisma = new PrismaClient({ datasources: { db: { url: databaseUrl } } });
     await prisma.$connect();
     notifications = new NotificationService(
@@ -58,9 +60,7 @@ describe('outbox recovery on an isolated Redis', () => {
 
   afterAll(async () => {
     await prisma?.$disconnect();
-    if (redis?.pid) {
-      redis.kill('SIGTERM');
-    }
+    stopOwnedRedis(redis);
     if (originalDatabaseUrl === undefined) delete process.env.DATABASE_URL;
     else process.env.DATABASE_URL = originalDatabaseUrl;
     dropDisposableDatabase(DATABASE_NAME);
@@ -68,15 +68,18 @@ describe('outbox recovery on an isolated Redis', () => {
 
   it('recovers after a disconnect, a restart, and two concurrent workers', async () => {
     const prefix = `phase13-redis-${process.pid}`;
-    const live = new IORedis(redisUrl, { maxRetriesPerRequest: null });
+    const live = new IORedis(redis.url, { maxRetriesPerRequest: null });
+    live.on('error', () => undefined);
     const reminders = new Queue('reminderQueue', { connection: live, prefix });
     const cancellations = new Queue('autoCancel', { connection: live, prefix });
+    reminders.on('error', () => undefined);
+    cancellations.on('error', () => undefined);
     await reminders.waitUntilReady();
     await cancellations.waitUntilReady();
 
     const appointmentId = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeee15';
     const start = new Date('2027-09-02T15:00:00.000Z');
-    const dead = new IORedis(redisUrl, { maxRetriesPerRequest: null });
+    const dead = new IORedis(redis.url, { maxRetriesPerRequest: null });
     const deadReminders = new Queue('reminderQueue', {
       connection: dead,
       prefix: `${prefix}-dead`,
@@ -183,24 +186,7 @@ describe('outbox recovery on an isolated Redis', () => {
         runAt: new Date(),
       },
     });
-    if (redis?.pid) redis.kill('SIGTERM');
-    await waitFor(async () => {
-      const probe = new IORedis(redisUrl, {
-        maxRetriesPerRequest: 1,
-        lazyConnect: true,
-      });
-      try {
-        await probe.connect();
-        await probe.ping();
-        return false;
-      } catch {
-        return true;
-      } finally {
-        probe.disconnect();
-      }
-    });
-    const restartedRedis = await startIsolatedRedis();
-    redis = restartedRedis.process;
+    await dropAndRestoreRedis(live);
     await waitFor(async () => {
       const row = await prisma.notificationOutbox.findUnique({
         where: { dedupeKey: 'phase13-redis-reconnect' },
@@ -221,16 +207,41 @@ describe('outbox recovery on an isolated Redis', () => {
     await deadReminders.close();
     await deadCancel.close();
     dead.disconnect();
-    await live.quit();
+    live.disconnect();
   }, 60000);
+
+  async function dropAndRestoreRedis(live: IORedis): Promise<void> {
+    if (redis.process) {
+      stopOwnedRedis(redis);
+      await waitFor(async () => !(await redisAnswers(redis.url)));
+      redis = await startIsolatedRedis();
+      await waitFor(() => redisAnswers(redis.url));
+      if (live.status !== 'ready') {
+        await live.connect();
+      }
+      return;
+    }
+    await disconnectClient(live);
+    await live.connect();
+  }
 });
 
-async function startIsolatedRedis(): Promise<{
-  process: ChildProcess;
-  url: string;
-}> {
+async function openRedis(): Promise<RedisHandle> {
+  if (hasRedisServer()) return startIsolatedRedis();
+  const base = process.env.REDIS_URL ?? 'redis://127.0.0.1:6379';
+  const url = withDatabase(base, 15);
+  await waitFor(() => redisAnswers(url));
+  return { url, process: null };
+}
+
+function hasRedisServer(): boolean {
+  const probe = spawnSync('redis-server', ['--version'], { encoding: 'utf8' });
+  return probe.status === 0;
+}
+
+async function startIsolatedRedis(): Promise<RedisHandle> {
   const directory = mkdtempSync(join(tmpdir(), 'nail-redis-'));
-  const port = 6389;
+  const port = await freePort();
   const child = spawn(
     'redis-server',
     [
@@ -248,21 +259,49 @@ async function startIsolatedRedis(): Promise<{
     { stdio: 'ignore' },
   );
   const url = `redis://127.0.0.1:${port}`;
-  await waitFor(async () => {
-    const probe = new IORedis(url, {
-      maxRetriesPerRequest: 1,
-      lazyConnect: true,
-    });
-    try {
-      await probe.connect();
-      return (await probe.ping()) === 'PONG';
-    } catch {
-      return false;
-    } finally {
-      probe.disconnect();
-    }
+  await waitFor(() => redisAnswers(url));
+  return { url, process: child };
+}
+
+function stopOwnedRedis(handle: RedisHandle | undefined): void {
+  if (handle?.process?.pid) handle.process.kill('SIGTERM');
+}
+
+async function freePort(): Promise<number> {
+  for (let port = 6389; port < 6400; port += 1) {
+    if (!(await redisAnswers(`redis://127.0.0.1:${port}`))) return port;
+  }
+  throw new Error('No free Redis port');
+}
+
+function withDatabase(url: string, database: number): string {
+  const parsed = new URL(url);
+  parsed.pathname = `/${database}`;
+  return parsed.toString();
+}
+
+async function redisAnswers(url: string): Promise<boolean> {
+  const probe = new IORedis(url, {
+    maxRetriesPerRequest: 1,
+    lazyConnect: true,
+    enableOfflineQueue: false,
   });
-  return { process: child, url };
+  try {
+    await probe.connect();
+    return (await probe.ping()) === 'PONG';
+  } catch {
+    return false;
+  } finally {
+    probe.disconnect();
+  }
+}
+
+async function disconnectClient(client: IORedis): Promise<void> {
+  if (client.status === 'end') return;
+  await new Promise<void>((resolve) => {
+    client.once('end', () => resolve());
+    client.disconnect();
+  });
 }
 
 async function waitFor(check: () => Promise<boolean>): Promise<void> {
